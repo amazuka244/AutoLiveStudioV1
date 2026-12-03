@@ -26,7 +26,7 @@ public sealed class PlaylistItem
     // Navigation property
     public MediaItem? Media { get; set; }
 
-    public override string ToString() => $"Item {SequenceOrder}";
+    public override string ToString() => Media?.Title ?? $"Item {SequenceOrder + 1}";
 }
 
 public enum PlaylistRepeatMode

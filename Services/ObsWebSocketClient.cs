@@ -75,6 +75,41 @@ public sealed class ObsWebSocketClient : IAsyncDisposable
     public Task StartStreamAsync(CancellationToken cancellationToken = default) => RequestAsync("StartStream", null, cancellationToken);
     public Task StopStreamAsync(CancellationToken cancellationToken = default) => RequestAsync("StopStream", null, cancellationToken);
 
+    public async Task<bool> GetStreamStatusAsync(CancellationToken cancellationToken = default)
+    {
+        JsonElement data = await RequestAsync("GetStreamStatus", null, cancellationToken);
+        return data.TryGetProperty("outputActive", out var active) && active.GetBoolean();
+    }
+
+    public async Task<bool> InputExistsAsync(string inputName, CancellationToken cancellationToken = default)
+    {
+        JsonElement data = await RequestAsync("GetInputList", null, cancellationToken);
+        if (!data.TryGetProperty("inputs", out var inputs) || inputs.ValueKind != JsonValueKind.Array) return false;
+        foreach (JsonElement input in inputs.EnumerateArray())
+        {
+            if (input.TryGetProperty("inputName", out var name) && name.GetString() == inputName) return true;
+        }
+        return false;
+    }
+
+    public async Task<(string State, long DurationMs, long CursorMs)> GetMediaInputStatusAsync(string inputName, CancellationToken cancellationToken = default)
+    {
+        JsonElement data = await RequestAsync("GetMediaInputStatus", new { inputName }, cancellationToken);
+        string state = data.TryGetProperty("mediaState", out var s) ? s.GetString() ?? "" : "";
+        long duration = data.TryGetProperty("mediaDuration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetInt64() : 0;
+        long cursor = data.TryGetProperty("mediaCursor", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt64() : 0;
+        return (state, duration, cursor);
+    }
+
+    public Task PauseMediaAsync(string inputName, CancellationToken cancellationToken = default)
+        => RequestAsync("TriggerMediaInputAction", new { inputName, mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PAUSE" }, cancellationToken);
+
+    public Task PlayMediaAsync(string inputName, CancellationToken cancellationToken = default)
+        => RequestAsync("TriggerMediaInputAction", new { inputName, mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PLAY" }, cancellationToken);
+
+    public Task StopMediaAsync(string inputName, CancellationToken cancellationToken = default)
+        => RequestAsync("TriggerMediaInputAction", new { inputName, mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_STOP" }, cancellationToken);
+
     private async Task SendJsonAsync(object value, CancellationToken cancellationToken)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value));

@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private string? _selectedMediaPath;
     private bool _isStarting;
     private Playlist? _selectedPlaylist;
+    private long _editingProductId;
+    private string _productFilter = "";
 
     public MainWindow()
     {
@@ -44,13 +46,29 @@ public partial class MainWindow : Window
     private void RefreshProducts()
     {
         _products.Clear();
-        foreach (var item in _database.GetProducts()) _products.Add(item);
+        foreach (var item in _database.GetProducts())
+        {
+            if (_productFilter.Length > 0 && !item.Name.Contains(_productFilter, StringComparison.OrdinalIgnoreCase)) continue;
+            _products.Add(item);
+        }
+    }
+
+    private void ProductSearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        _productFilter = ProductSearchBox.Text.Trim();
+        RefreshProducts();
     }
 
     private void RefreshMedia()
     {
         _mediaItems.Clear();
-        foreach (var item in _database.GetMediaItems()) _mediaItems.Add(item);
+        int missing = 0;
+        foreach (var item in _database.GetMediaItems())
+        {
+            _mediaItems.Add(item);
+            if (!File.Exists(item.FilePath)) missing++;
+        }
+        if (missing > 0) Log($"Cảnh báo: {missing} media trong thư viện không còn file trên máy (đã bị di chuyển hoặc xóa).");
     }
 
     private void RefreshPlaylists()
@@ -74,7 +92,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(folder);
             File.AppendAllText(Path.Combine(folder, DateTime.Now.ToString("yyyyMMdd") + ".log"), line);
         }
-        catch { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Log file write failed: " + ex.Message); }
     }
 
     private void SetStatus(string text, bool connected)
@@ -91,6 +109,12 @@ public partial class MainWindow : Window
             SetStatus("Đã kết nối OBS", true);
             Log("Kết nối OBS WebSocket thành công.");
             await _obs.RequestAsync("GetVersion");
+            string inputName = ObsInputNameBox.Text.Trim();
+            if (!await _obs.InputExistsAsync(inputName))
+            {
+                Log($"Cảnh báo: OBS chưa có Media Source tên '{inputName}'. Hãy tạo Media Source đúng tên này trong OBS.");
+                MessageBox.Show($"OBS chưa có Media Source tên '{inputName}'. Hãy tạo Media Source đúng tên này trong OBS trước khi nạp video.", "Thiếu Media Source", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex)
         {
@@ -157,10 +181,22 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(ProductNameBox.Text)) { MessageBox.Show("Nhập tên sản phẩm."); return; }
         if (!decimal.TryParse(ProductPriceBox.Text, out decimal price) || price < 0) { MessageBox.Show("Giá sản phẩm không hợp lệ."); return; }
-        _database.SaveProduct(new Product { Name = ProductNameBox.Text.Trim(), Price = price, Description = ProductDescriptionBox.Text.Trim(), FrequentlyAskedQuestions = ProductFaqBox.Text.Trim() });
+        _database.SaveProduct(new Product { Id = _editingProductId, Name = ProductNameBox.Text.Trim(), Price = price, Description = ProductDescriptionBox.Text.Trim(), FrequentlyAskedQuestions = ProductFaqBox.Text.Trim() });
         RefreshProducts();
+        _editingProductId = 0;
         ProductNameBox.Clear(); ProductPriceBox.Text = "0"; ProductDescriptionBox.Clear(); ProductFaqBox.Clear();
         Log("Đã lưu sản phẩm.");
+    }
+
+    private void EditProduct_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProductsGrid.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm cần sửa."); return; }
+        _editingProductId = product.Id;
+        ProductNameBox.Text = product.Name;
+        ProductPriceBox.Text = product.Price.ToString();
+        ProductDescriptionBox.Text = product.Description;
+        ProductFaqBox.Text = product.FrequentlyAskedQuestions;
+        Log("Đang sửa sản phẩm: " + product.Name + ". Nhập nội dung mới rồi bấm 'Thêm sản phẩm' để lưu.");
     }
 
     private void DeleteProduct_Click(object sender, RoutedEventArgs e)
@@ -180,6 +216,16 @@ public partial class MainWindow : Window
 
     private void RefreshMedia_Click(object sender, RoutedEventArgs e) => RefreshMedia();
 
+    private void DeleteMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (MediaGrid.SelectedItem is not MediaItem media) { MessageBox.Show("Chọn media cần xóa khỏi thư viện."); return; }
+        if (MessageBox.Show($"Xóa '{media.Title}' khỏi thư viện? File gốc trên máy sẽ KHÔNG bị xóa, nhưng media này cũng bị gỡ khỏi mọi danh sách phát.", "Xác nhận", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _database.DeleteMedia(media.Id);
+        RefreshMedia();
+        RefreshPlaylists();
+        Log("Đã xóa media khỏi thư viện: " + media.Title);
+    }
+
     private void SaveScript_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(ScriptTitleBox.Text) || string.IsNullOrWhiteSpace(ScriptBodyBox.Text)) { MessageBox.Show("Nhập tiêu đề và nội dung kịch bản."); return; }
@@ -189,16 +235,6 @@ public partial class MainWindow : Window
     }
 
     // ====== PLAYLIST MANAGEMENT ======
-
-    private void RefreshPlaylists()
-    {
-        _playlists.Clear();
-        foreach (var playlist in _database.GetPlaylists())
-        {
-            playlist.Items = _database.GetPlaylistItems(playlist.Id);
-            _playlists.Add(playlist);
-        }
-    }
 
     private void AddPlaylist_Click(object sender, RoutedEventArgs e)
     {
@@ -343,14 +379,25 @@ public partial class MainWindow : Window
         try
         {
             if (_playlistService == null || !_playlistService.IsPlaying) return;
-            
-            _playlistService.PausePlaylist();
-            PlaylistStatusText.Text = "Tạm dừng";
-            Log("Tạm dừng danh sách phát.");
+
+            if (_playlistService.IsPaused)
+            {
+                await _playlistService.ResumePlaylistAsync();
+                PausePlaylistButton.Content = "⏸ Tạm dừng";
+                PlaylistStatusText.Text = "Đang phát";
+                Log("Tiếp tục phát danh sách.");
+            }
+            else
+            {
+                await _playlistService.PausePlaylistAsync();
+                PausePlaylistButton.Content = "▶ Tiếp tục";
+                PlaylistStatusText.Text = "Tạm dừng";
+                Log("Tạm dừng danh sách phát.");
+            }
         }
         catch (Exception ex)
         {
-            Log($"Lỗi tạm dừng: {ex.Message}");
+            Log($"Lỗi tạm dừng/tiếp tục: {ex.Message}");
         }
     }
 
@@ -361,6 +408,7 @@ public partial class MainWindow : Window
             if (_playlistService == null) return;
             
             await _playlistService.StopPlaylistAsync();
+            PausePlaylistButton.Content = "⏸ Tạm dừng";
             PlaylistStatusText.Text = "Chưa phát";
             Log("Dừng danh sách phát.");
         }

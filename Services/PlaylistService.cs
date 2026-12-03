@@ -5,18 +5,22 @@ using System.Timers;
 namespace AutoLiveStudioV1.Services;
 
 /// <summary>
-/// Manages playlist playback with auto-advance and repeat modes
+/// Manages playlist playback with auto-advance and repeat modes.
+/// Auto-advance is driven by the real OBS media state (GetMediaInputStatus),
+/// not by an estimated duration, so it fires exactly when a video ends.
 /// </summary>
 public sealed class PlaylistService : IDisposable
 {
     private readonly AppDatabase _database;
     private readonly ObsWebSocketClient _obs;
+    private readonly SemaphoreSlim _advanceLock = new(1, 1);
     private Playlist? _currentPlaylist;
-    private Timer? _playbackCheckTimer;
+    private System.Timers.Timer? _playbackCheckTimer;
+    private string _obsInputName = "AutoLiveMedia";
     private bool _isPlaying;
+    private bool _isPaused;
+    private bool _endHandled;
     private int _currentItemIndex;
-    private DateTime _videoStartTime;
-    private int _estimatedVideoDuration; // seconds
 
     public event EventHandler<PlaylistItemChangedEventArgs>? ItemChanged;
     public event EventHandler<PlaylistErrorEventArgs>? PlaylistError;
@@ -26,45 +30,50 @@ public sealed class PlaylistService : IDisposable
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _obs = obs ?? throw new ArgumentNullException(nameof(obs));
         _currentItemIndex = 0;
-        _estimatedVideoDuration = 0;
     }
 
     public bool IsPlaying => _isPlaying;
+    public bool IsPaused => _isPaused;
     public Playlist? CurrentPlaylist => _currentPlaylist;
     public int CurrentItemIndex => _currentItemIndex;
 
     /// <summary>
-    /// Start playing a playlist
+    /// Start playing a playlist from its saved position.
     /// </summary>
     public async Task StartPlaylistAsync(long playlistId, string obsMediaSourceName)
     {
         if (!_obs.IsConnected)
-            throw new InvalidOperationException("OBS kh�ng ???c k?t n?i");
+            throw new InvalidOperationException("OBS không được kết nối.");
 
         _currentPlaylist = _database.GetPlaylists().FirstOrDefault(p => p.Id == playlistId);
         if (_currentPlaylist == null)
-            throw new ArgumentException($"Danh s�ch ph�t ID {playlistId} kh�ng t�m th?y");
+            throw new ArgumentException($"Danh sách phát ID {playlistId} không tìm thấy.");
+
+        // GetPlaylists() does not load items, so load them explicitly here.
+        _currentPlaylist.Items = _database.GetPlaylistItems(_currentPlaylist.Id);
+        foreach (var item in _currentPlaylist.Items)
+            item.Media ??= _database.GetMediaItems().FirstOrDefault(m => m.Id == item.MediaFileId);
 
         if (_currentPlaylist.Items.Count == 0)
-            throw new InvalidOperationException("Danh s�ch ph�t kh�ng c� media");
+            throw new InvalidOperationException("Danh sách phát không có media.");
 
-        _currentItemIndex = _currentPlaylist.CurrentItemIndex;
+        _obsInputName = string.IsNullOrWhiteSpace(obsMediaSourceName) ? "AutoLiveMedia" : obsMediaSourceName;
+        _currentItemIndex = Math.Clamp(_currentPlaylist.CurrentItemIndex, 0, _currentPlaylist.Items.Count - 1);
         _isPlaying = true;
-        _videoStartTime = DateTime.Now;
+        _isPaused = false;
 
-        // Load first item
-        await LoadPlaylistItemAsync(obsMediaSourceName, _currentItemIndex);
-
-        // Start checking for video completion
+        await LoadPlaylistItemAsync(_currentItemIndex);
+        RaiseItemChanged("Bắt đầu phát");
         StartPlaybackMonitoring();
     }
 
     /// <summary>
-    /// Stop current playlist playback
+    /// Stop current playlist playback and persist the position.
     /// </summary>
     public async Task StopPlaylistAsync()
     {
         _isPlaying = false;
+        _isPaused = false;
         StopPlaybackMonitoring();
 
         if (_currentPlaylist != null)
@@ -74,38 +83,54 @@ public sealed class PlaylistService : IDisposable
             _database.SavePlaylist(_currentPlaylist);
         }
 
-        await Task.CompletedTask;
+        if (_obs.IsConnected)
+        {
+            try { await _obs.StopMediaAsync(_obsInputName); }
+            catch { /* OBS may already be stopped; stopping must not fail the UI. */ }
+        }
     }
 
     /// <summary>
-    /// Pause playlist (keep position)
+    /// Pause playback in OBS and stop auto-advance monitoring.
     /// </summary>
-    public void PausePlaylist()
+    public async Task PausePlaylistAsync()
     {
-        _isPlaying = false;
+        if (!_isPlaying || _isPaused) return;
+        _isPaused = true;
         StopPlaybackMonitoring();
+        if (_obs.IsConnected) await _obs.PauseMediaAsync(_obsInputName);
     }
 
     /// <summary>
-    /// Resume playlist from paused state
+    /// Resume playback in OBS from the paused position.
     /// </summary>
-    public void ResumePlaylist()
+    public async Task ResumePlaylistAsync()
     {
-        _isPlaying = true;
+        if (!_isPlaying || !_isPaused) return;
+        _isPaused = false;
+        if (_obs.IsConnected) await _obs.PlayMediaAsync(_obsInputName);
         StartPlaybackMonitoring();
     }
 
     /// <summary>
-    /// Move to next item in playlist
+    /// Move to next item in playlist, honouring the repeat mode.
     /// </summary>
     public async Task NextItemAsync(string obsMediaSourceName)
     {
         if (_currentPlaylist == null)
-            throw new InvalidOperationException("Ch?a c� danh s�ch ph�t n�o");
+            throw new InvalidOperationException("Chưa có danh sách phát nào.");
+
+        _obsInputName = string.IsNullOrWhiteSpace(obsMediaSourceName) ? _obsInputName : obsMediaSourceName;
+
+        // RepeatOne always reloads the current item.
+        if (_currentPlaylist.RepeatMode == PlaylistRepeatMode.RepeatOne)
+        {
+            await LoadPlaylistItemAsync(_currentItemIndex);
+            RaiseItemChanged("Lặp lại video");
+            return;
+        }
 
         int nextIndex = _currentItemIndex + 1;
-
-        // Check repeat modes
         if (nextIndex >= _currentPlaylist.Items.Count)
         {
             if (_currentPlaylist.RepeatMode == PlaylistRepeatMode.NoRepeat)
@@ -113,37 +138,23 @@ public sealed class PlaylistService : IDisposable
                 await StopPlaylistAsync();
                 return;
             }
-            else if (_currentPlaylist.RepeatMode == PlaylistRepeatMode.RepeatAll)
-            {
-                nextIndex = 0;
-            }
-            else if (_currentPlaylist.RepeatMode == PlaylistRepeatMode.RepeatOne)
-            {
-                // Stay on current item, will repeat
-                nextIndex = _currentItemIndex;
-            }
+            nextIndex = 0; // RepeatAll wraps around.
         }
 
         _currentItemIndex = nextIndex;
-        await LoadPlaylistItemAsync(obsMediaSourceName, _currentItemIndex);
-        _videoStartTime = DateTime.Now;
-
-        ItemChanged?.Invoke(this, new PlaylistItemChangedEventArgs
-        {
-            PlaylistId = _currentPlaylist.Id,
-            ItemIndex = _currentItemIndex,
-            MediaTitle = _currentPlaylist.Items[_currentItemIndex].Media?.Title ?? "Unknown",
-            Message = $"Chuy?n sang video: {_currentPlaylist.Items[_currentItemIndex].Media?.Title}"
-        });
+        await LoadPlaylistItemAsync(_currentItemIndex);
+        RaiseItemChanged("Chuyển sang video");
     }
 
     /// <summary>
-    /// Move to previous item
+    /// Move to previous item.
     /// </summary>
     public async Task PreviousItemAsync(string obsMediaSourceName)
     {
         if (_currentPlaylist == null)
-            throw new InvalidOperationException("Ch?a c� danh s�ch ph�t n�o");
+            throw new InvalidOperationException("Chưa có danh sách phát nào.");
+
+        _obsInputName = string.IsNullOrWhiteSpace(obsMediaSourceName) ? _obsInputName : obsMediaSourceName;
 
         int prevIndex = _currentItemIndex - 1;
         if (prevIndex < 0)
@@ -155,11 +166,11 @@ public sealed class PlaylistService : IDisposable
         }
 
         _currentItemIndex = prevIndex;
-        await LoadPlaylistItemAsync(obsMediaSourceName, _currentItemIndex);
-        _videoStartTime = DateTime.Now;
+        await LoadPlaylistItemAsync(_currentItemIndex);
+        RaiseItemChanged("Quay lại video");
     }
 
-    private async Task LoadPlaylistItemAsync(string obsMediaSourceName, int itemIndex)
+    private async Task LoadPlaylistItemAsync(int itemIndex)
     {
         if (_currentPlaylist == null || itemIndex < 0 || itemIndex >= _currentPlaylist.Items.Count)
             throw new ArgumentOutOfRangeException(nameof(itemIndex));
@@ -173,17 +184,26 @@ public sealed class PlaylistService : IDisposable
             {
                 PlaylistId = _currentPlaylist.Id,
                 ItemIndex = itemIndex,
-                ErrorMessage = $"Media v?i ID {item.MediaFileId} kh�ng t�m th?y"
+                ErrorMessage = $"Media với ID {item.MediaFileId} không tìm thấy."
             });
-            throw new InvalidOperationException($"Media kh�ng t�m th?y: {item.MediaFileId}");
+            throw new InvalidOperationException($"Media không tìm thấy: {item.MediaFileId}");
+        }
+
+        if (!File.Exists(item.Media.FilePath))
+        {
+            PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
+            {
+                PlaylistId = _currentPlaylist.Id,
+                ItemIndex = itemIndex,
+                ErrorMessage = $"File media không còn tồn tại: {item.Media.FilePath}"
+            });
+            throw new FileNotFoundException($"File media không còn tồn tại: {item.Media.FilePath}");
         }
 
         try
         {
-            await _obs.SetMediaFileAsync(obsMediaSourceName, item.Media.FilePath);
-            
-            // Estimate video duration (basic: assume typical video length)
-            _estimatedVideoDuration = GetVideoDuration(item.Media.FilePath);
+            await _obs.SetMediaFileAsync(_obsInputName, item.Media.FilePath);
+            _endHandled = false;
         }
         catch (Exception ex)
         {
@@ -191,10 +211,23 @@ public sealed class PlaylistService : IDisposable
             {
                 PlaylistId = _currentPlaylist.Id,
                 ItemIndex = itemIndex,
-                ErrorMessage = $"L?i n?p media: {ex.Message}"
+                ErrorMessage = $"Lỗi nạp media: {ex.Message}"
             });
             throw;
         }
+    }
+
+    private void RaiseItemChanged(string prefix)
+    {
+        if (_currentPlaylist == null) return;
+        var title = _currentPlaylist.Items[_currentItemIndex].Media?.Title ?? "Unknown";
+        ItemChanged?.Invoke(this, new PlaylistItemChangedEventArgs
+        {
+            PlaylistId = _currentPlaylist.Id,
+            ItemIndex = _currentItemIndex,
+            MediaTitle = title,
+            Message = $"{prefix}: {title}"
+        });
     }
 
     private void StartPlaybackMonitoring()
@@ -202,7 +235,7 @@ public sealed class PlaylistService : IDisposable
         if (_playbackCheckTimer != null)
             return;
 
-        _playbackCheckTimer = new Timer(1000); // Check every 1 second
+        _playbackCheckTimer = new System.Timers.Timer(1000); // Check every 1 second
         _playbackCheckTimer.Elapsed += OnPlaybackCheck;
         _playbackCheckTimer.AutoReset = true;
         _playbackCheckTimer.Start();
@@ -220,17 +253,24 @@ public sealed class PlaylistService : IDisposable
 
     private async void OnPlaybackCheck(object? sender, ElapsedEventArgs e)
     {
-        if (!_isPlaying || _currentPlaylist == null)
+        if (!_isPlaying || _isPaused || _currentPlaylist == null || _endHandled)
+            return;
+
+        // Guard against duplicate advance when the timer fires while a
+        // previous advance is still running (checklist G9-08).
+        if (!await _advanceLock.WaitAsync(0))
             return;
 
         try
         {
-            var elapsedSeconds = (int)(DateTime.Now - _videoStartTime).TotalSeconds;
+            if (!_isPlaying || _isPaused || _currentPlaylist == null || _endHandled)
+                return;
 
-            // If estimated duration passed, advance to next
-            if (_estimatedVideoDuration > 0 && elapsedSeconds >= _estimatedVideoDuration)
+            var status = await _obs.GetMediaInputStatusAsync(_obsInputName);
+            if (status.State == "OBS_MEDIA_STATE_ENDED")
             {
-                await NextItemAsync(_currentPlaylist.Items[_currentItemIndex].Media?.Title ?? "AutoLiveMedia");
+                _endHandled = true;
+                await NextItemAsync(_obsInputName);
             }
         }
         catch (Exception ex)
@@ -239,31 +279,19 @@ public sealed class PlaylistService : IDisposable
             {
                 PlaylistId = _currentPlaylist?.Id ?? 0,
                 ItemIndex = _currentItemIndex,
-                ErrorMessage = $"L?i ki?m tra playback: {ex.Message}"
+                ErrorMessage = $"Lỗi kiểm tra playback: {ex.Message}"
             });
         }
-    }
-
-    /// <summary>
-    /// Get video duration from file (basic estimation)
-    /// </summary>
-    private int GetVideoDuration(string filePath)
-    {
-        try
+        finally
         {
-            // For now, return a default duration
-            // In production, use MediaInfo or FFmpeg to get actual duration
-            return 60; // Default 60 seconds
-        }
-        catch
-        {
-            return 60; // Fallback to 60 seconds
+            _advanceLock.Release();
         }
     }
 
     public void Dispose()
     {
         StopPlaybackMonitoring();
+        _advanceLock.Dispose();
     }
 }
 

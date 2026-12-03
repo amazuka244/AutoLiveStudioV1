@@ -206,8 +206,32 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
+        // Delete child rows first: SQLite foreign-key cascade is not
+        // enforced unless the connection enables it, so do it explicitly.
+        using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = "DELETE FROM PlaylistItems WHERE PlaylistId=$id";
+            cleanup.Parameters.AddWithValue("$id", id);
+            cleanup.ExecuteNonQuery();
+        }
         using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Playlists WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteMedia(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = "DELETE FROM PlaylistItems WHERE MediaFileId=$id";
+            cleanup.Parameters.AddWithValue("$id", id);
+            cleanup.ExecuteNonQuery();
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM MediaItems WHERE Id=$id";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }

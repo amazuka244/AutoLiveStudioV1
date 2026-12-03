@@ -69,22 +69,26 @@
                         <TextBlock Text="Giá bán (VNĐ)"/><TextBox x:Name="ProductPriceBox" Text="0"/>
                         <TextBlock Text="Mô tả"/><TextBox x:Name="ProductDescriptionBox" Height="90" AcceptsReturn="True" TextWrapping="Wrap"/>
                         <TextBlock Text="Câu hỏi thường gặp"/><TextBox x:Name="ProductFaqBox" Height="90" AcceptsReturn="True" TextWrapping="Wrap"/>
-                        <WrapPanel><Button Content="Thêm sản phẩm" Click="AddProduct_Click" Background="#DBEAFE"/><Button Content="Xóa sản phẩm chọn" Click="DeleteProduct_Click"/></WrapPanel>
+                        <WrapPanel><Button Content="Thêm / Lưu sản phẩm" Click="AddProduct_Click" Background="#DBEAFE"/><Button Content="Sửa sản phẩm chọn" Click="EditProduct_Click"/><Button Content="Xóa sản phẩm chọn" Click="DeleteProduct_Click"/></WrapPanel>
                     </StackPanel>
-                    <DataGrid x:Name="ProductsGrid" Grid.Column="1" Margin="14,4,4,4" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                    <Grid Grid.Column="1" Margin="14,4,4,4">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBox x:Name="ProductSearchBox" Grid.Row="0" Margin="0,0,0,8" TextChanged="ProductSearchBox_TextChanged"/>
+                        <DataGrid x:Name="ProductsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="60"/>
                             <DataGridTextColumn Header="Tên sản phẩm" Binding="{Binding Name}" Width="2*"/>
                             <DataGridTextColumn Header="Giá" Binding="{Binding Price, StringFormat=N0}" Width="120"/>
                             <DataGridTextColumn Header="Mô tả" Binding="{Binding Description}" Width="3*"/>
                         </DataGrid.Columns>
-                    </DataGrid>
+                        </DataGrid>
+                    </Grid>
                 </Grid>
             </TabItem>
             <TabItem Header="Thư viện media">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <WrapPanel><Button Content="Thêm video vào thư viện" Click="AddMedia_Click"/><Button Content="Làm mới" Click="RefreshMedia_Click"/></WrapPanel>
+                    <WrapPanel><Button Content="Thêm video vào thư viện" Click="AddMedia_Click"/><Button Content="Xóa media chọn" Click="DeleteMedia_Click"/><Button Content="Làm mới" Click="RefreshMedia_Click"/></WrapPanel>
                     <DataGrid x:Name="MediaGrid" Grid.Row="1" Margin="4,12,4,4" AutoGenerateColumns="False" IsReadOnly="True">
                         <DataGrid.Columns><DataGridTextColumn Header="Tên" Binding="{Binding Title}" Width="180"/><DataGridTextColumn Header="Đường dẫn" Binding="{Binding FilePath}" Width="*"/><DataGridTextColumn Header="Loại" Binding="{Binding MediaType}" Width="100"/></DataGrid.Columns>
                     </DataGrid>
@@ -109,7 +113,7 @@
                                 <TextBlock Text="Điều khiển phát" FontWeight="SemiBold" Margin="0,0,0,8"/>
                                 <WrapPanel>
                                     <Button Content="▶ Phát" Click="StartPlaylist_Click" Background="#16A34A" Foreground="White" Width="70"/>
-                                    <Button Content="⏸ Tạm dừng" Click="PausePlaylist_Click" Background="#F59E0B" Foreground="White" Width="70"/>
+                                    <Button x:Name="PausePlaylistButton" Content="⏸ Tạm dừng" Click="PausePlaylist_Click" Background="#F59E0B" Foreground="White" Width="70"/>
                                     <Button Content="⏹ Dừng" Click="StopPlaylist_Click" Background="#DC2626" Foreground="White" Width="70"/>
                                 </WrapPanel>
                                 <WrapPanel Margin="0,8,0,0">

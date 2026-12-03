@@ -1068,16 +1068,16 @@ PM cập nhật trang này trong mỗi buổi họp.
 
   Gate   Tên giai đoạn      Trạng thái   Người duyệt   Ngày PASS
   ------ ------------------ ------------ ------------- -----------
-  G0     Khởi tạo           TODO                       
-  G1     Móng nhà           TODO                       
-  G2     Khung nhà          TODO                       
-  G3     Database           TODO                       
-  G4     Sản phẩm           TODO                       
-  G5     Kịch bản/Media     TODO                       
-  G6     OBS                TODO                       
+  G0     Khởi tạo           DOING                       
+  G1     Móng nhà           DOING                       
+  G2     Khung nhà          DOING                       
+  G3     Database           DOING                       
+  G4     Sản phẩm           DOING                       
+  G5     Kịch bản/Media     DOING                       
+  G6     OBS                DOING                       
   G7     Tích hợp V1        TODO                       
   G8     Phát hành V1       TODO                       
-  G9     Playlist           TODO                       
+  G9     Playlist           DOING                       
   G10    AI Avatar/TTS      TODO                       
   G11    TikTok/Chat        TODO                       
   G12    Vận hành/Báo cáo   TODO                       
