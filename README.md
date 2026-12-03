@@ -1,0 +1,60 @@
+# Auto Live Studio V1
+
+Ứng dụng Windows WPF (.NET 8) để quản lý sản phẩm, kịch bản, thư viện media và điều khiển OBS Studio qua OBS WebSocket v5.
+
+## V1 làm được gì?
+- Tạo/xóa sản phẩm và lưu SQLite.
+- Lưu kịch bản livestream.
+- Lưu danh sách file video/âm thanh.
+- Chọn video avatar MP4, nạp vào OBS Media Source.
+- Kết nối OBS WebSocket v5 và gửi lệnh StartStream/StopStream.
+- Ghi log tại `%LOCALAPPDATA%\AutoLiveStudio\Logs`.
+
+## Chưa có trong V1
+- Chưa tự sinh avatar AI, chưa tự tạo giọng nói TTS.
+- Chưa tự đọc/trả lời bình luận TikTok.
+- Chưa tự đăng sản phẩm hoặc lấy đơn hàng.
+- Chưa tự cấp quyền RTMP/Stream Key cho TikTok. Những quyền này phải do TikTok cấp cho tài khoản.
+
+## Yêu cầu
+- Windows 10/11 64-bit.
+- .NET 8 SDK (hoặc Visual Studio 2022 với workload .NET desktop development).
+- OBS Studio phiên bản có OBS WebSocket v5 (OBS 28 trở lên thường tích hợp sẵn).
+
+## Cài đặt và chạy
+1. Cài Visual Studio 2022, chọn workload **.NET desktop development** và .NET 8 SDK.
+2. Cài OBS Studio.
+3. Mở OBS -> Tools -> WebSocket Server Settings.
+4. Bật **Enable WebSocket server**, đặt port `4455`, đặt mật khẩu và lưu lại.
+5. Trong OBS tạo một Scene, thêm **Media Source**, đặt tên chính xác `AutoLiveMedia`.
+6. Trong thuộc tính Media Source, có thể bỏ chọn Loop nếu muốn video chỉ phát một lần; ứng dụng sẽ gửi cài đặt video lặp.
+7. Cấu hình đầu ra livestream trong OBS theo phương thức TikTok cấp cho tài khoản. Nếu chưa có quyền RTMP/LIVE Studio, chỉ chạy thử preview cục bộ, không thể phát công khai.
+8. Mở `AutoLiveStudioV1.sln` hoặc `AutoLiveStudioV1.csproj` bằng Visual Studio.
+9. Chọn Build -> Restore NuGet Packages, sau đó nhấn F5.
+10. Trong ứng dụng, nhập `ws://127.0.0.1:4455`, mật khẩu WebSocket, tên input `AutoLiveMedia`, bấm Kết nối OBS.
+11. Chọn video avatar MP4, bấm **Nạp video vào OBS**, kiểm tra preview và âm thanh.
+12. Chỉ bấm **BẮT ĐẦU LIVE** sau khi đã cấu hình đúng đầu ra và được TikTok cấp quyền phát.
+
+## Chạy bằng CLI
+Mở PowerShell tại thư mục dự án:
+
+```powershell
+dotnet restore
+dotnet build -c Release
+dotnet run
+```
+
+## Cấu hình TikTok
+- Không có quyền phát RTMP thì không thể dùng OBS để phát RTMP lên TikTok chỉ bằng phần mềm này.
+- Nếu tài khoản được cấp TikTok LIVE Studio nhưng không có Stream Key, cần kiểm tra khả năng phát qua quy trình LIVE Studio được TikTok hỗ trợ; V1 hiện điều khiển OBS, không tự động điều khiển giao diện LIVE Studio.
+- Không dùng cookie/session scraping hoặc công cụ không chính thức để vượt quyền nền tảng.
+
+## Cấu trúc
+- `MainWindow.xaml`: giao diện.
+- `MainWindow.xaml.cs`: xử lý thao tác giao diện.
+- `Data/AppDatabase.cs`: SQLite.
+- `Services/ObsWebSocketClient.cs`: OBS WebSocket v5.
+- `Models/`: model sản phẩm và media.
+
+## Ghi chú kỹ thuật
+V1 là bản nền tảng có thể chạy để kiểm tra pipeline OBS và dữ liệu. Trước khi dùng thương mại cần bổ sung kiểm thử mất mạng, kiểm tra trạng thái stream bằng GetStreamStatus định kỳ, hàng đợi media, quản lý lỗi, mã hóa thông tin nhạy cảm và kiểm soát thao tác dừng khẩn cấp.
