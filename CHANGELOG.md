@@ -1,5 +1,27 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.3.0 (bản code, chờ kiểm thử vận hành trên Windows)
+Theo sơ đồ quy trình của chủ dự án + ảnh mẫu giao diện giám sát live Hàn Quốc:
+- **Pipeline trả lời 6 bước** (`ReplyPipelineService`): Nhận bình luận → Phân
+  loại câu hỏi (giá/tồn kho/phân loại/ship/cách đặt hàng/thông tin SP/chào hỏi;
+  spam + từ cấm dừng ở cổng) → Tra cứu dữ liệu sản phẩm (SP nhắc tên/mã trong
+  bình luận, không có thì theo SP đang ghim trên live) → Tạo câu trả lời chỉ từ
+  dữ liệu SP → **Kiểm tra độ tin cậy** chấm 0–100 kèm lý do + dữ kiện đã dùng
+  (khớp tên SP +35, ghim +20, có giá +25, có phân loại +25, có FAQ +20; trả lời
+  dạng hỏi-lại bị chặn trần 40; ship chỉ +5 vì chưa có dữ liệu theo khu vực) →
+  Phản hồi theo dải: **Cao ≥70%** được tự đọc lên live; **Trung bình 45–69%**
+  hiện chờ duyệt; **Thấp <45%** vào hàng đợi trả lời tay kèm lý do.
+  Bộ lọc hàng loạt và luồng live đều chạy qua pipeline này; chi tiết độ tin cậy
+  hiện trong tab Bình luận.
+- **Tab "Giám sát Live"** (đổi tên từ Live Comment, bố cục 3 cột theo ảnh mẫu):
+  cột trái kết nối + quy trình; cột giữa feed bình luận trực tiếp và **kho bình
+  luận đã lưu** (xóa/đánh dấu đã trả lời ngay trong tab, thêm
+  `AppDatabase.DeleteChatMessage`); cột phải **sản phẩm trên live** (ghim 1 SP
+  đang giới thiệu + bảng giá/trạng thái) và **Insert**: chọn media trong thư
+  viện → chiếu ngay lên Media Source của OBS (SetMediaFile + Play).
+- Build Release: **0 Warning, 0 Error**; toàn bộ handler XAML khớp code-behind.
+  Chưa kiểm thử với phòng live/OBS thật trên Windows.
+
 ## 04/12/2026 — V2.2.0 (bản code, chờ kiểm thử vận hành trên Windows)
 Theo yêu cầu của chủ dự án: "Đọc comment tự sinh trả lời TRỰC TIẾP trên livestream".
 - **Tab "Live Comment":** đọc bình luận TikTok LIVE theo thời gian thực bằng

@@ -316,9 +316,9 @@
                     </Grid>
                 </Grid>
             </TabItem>
-            <TabItem Header="Live Comment (V2)">
+            <TabItem Header="Giám sát Live (V2)">
                 <Grid Margin="16">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="0.95*"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
                     <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="Đọc bình luận trực tiếp trên livestream" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
@@ -326,17 +326,40 @@
                         <TextBlock Text="Euler Stream API key (ký kết nối webcast — miễn phí tại eulerstream.com, để trống nếu chưa cần)"/>
                         <PasswordBox x:Name="LiveSignKeyBox"/>
                         <TextBlock Text="Đường dẫn python.exe (để trống = tự tìm trong PATH — máy cần cài Python + thư viện TikTokLive: pip install TikTokLive)"/><TextBox x:Name="LivePythonBox"/>
-                        <CheckBox x:Name="LiveAutoSpeakBox" Content="Tự đọc câu trả lời bằng giọng TTS ngay trên live (kiểu host AI)" Margin="4,10,4,0"/>
+                        <CheckBox x:Name="LiveAutoSpeakBox" Content="Tự đọc câu trả lời bằng giọng TTS ngay trên live (chỉ khi độ tin cậy CAO)" Margin="4,10,4,0"/>
                         <WrapPanel Margin="0,8,0,0"><Button Content="Bắt đầu đọc bình luận live" Click="StartLiveComments_Click" Background="#DBEAFE"/><Button Content="Dừng" Click="StopLiveComments_Click"/></WrapPanel>
                         <TextBlock x:Name="LiveStatusText" Text="Trạng thái: chưa chạy" Foreground="#64748B" TextWrapping="Wrap" Margin="4,10,4,0"/>
-                        <TextBlock Text="Cơ chế: app chạy script tools/live_comment_reader.py (thư viện TikTokLive) nghe luồng chat CÔNG KHAI của phòng live — chỉ đọc, không đăng nhập, không dùng cookie. Câu hỏi mua hàng được tự soạn trả lời từ dữ liệu sản phẩm và (nếu bật) đọc lên live bằng TTS; spam/từ cấm tự ẩn khỏi hàng đợi. App KHÔNG tự đăng bình luận dạng chữ dưới tên tài khoản — việc đó cần tự động hóa phiên đăng nhập, rủi ro khóa tài khoản." Foreground="#92400E" TextWrapping="Wrap" Margin="4,10,4,0"/>
+                        <TextBlock Text="Quy trình trả lời: Nhận bình luận → Phân loại câu hỏi → Tra cứu dữ liệu sản phẩm → Tạo câu trả lời → Kiểm tra độ tin cậy → Phản hồi. Tin cậy cao (≥70%) mới được tự đọc lên live; trung bình (45–69%) chờ duyệt; thấp (&lt;45%) chuyển trả lời tay kèm lý do." Foreground="#475569" TextWrapping="Wrap" Margin="4,10,4,0"/>
+                        <TextBlock Text="Cơ chế đọc: script tools/live_comment_reader.py (TikTokLive) nghe luồng chat CÔNG KHAI của phòng live — chỉ đọc, không đăng nhập, không cookie. App KHÔNG tự đăng bình luận chữ dưới tên tài khoản (rủi ro khóa tài khoản)." Foreground="#92400E" TextWrapping="Wrap" Margin="4,8,4,0"/>
                     </StackPanel>
                     </ScrollViewer>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="Bình luận live + trả lời tự sinh" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
-                        <ListBox x:Name="LiveFeedListBox" Height="430" Margin="4"/>
-                        <TextBlock Text="Chọn một dòng để xem gợi ý trả lời đầy đủ ở tab Bình luận &amp; Đơn hàng (các câu hỏi được lưu tự động khi lọc)." Foreground="#475569" TextWrapping="Wrap" Margin="4,6,4,0"/>
+                    <Grid Grid.Column="1" Margin="0,0,14,0">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="180"/></Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Bình luận live + trả lời tự sinh" FontSize="20" FontWeight="Bold" Margin="4,4,4,8"/>
+                        <ListBox x:Name="LiveFeedListBox" Grid.Row="1" Margin="4"/>
+                        <TextBlock Grid.Row="2" Text="Kho bình luận đã lưu (câu hỏi từ live tự lưu vào đây)" FontSize="15" FontWeight="Bold" Margin="4,10,4,6"/>
+                        <Grid Grid.Row="3">
+                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <ListBox x:Name="LiveArchiveListBox" Grid.Row="0" Margin="4"/>
+                            <WrapPanel Grid.Row="1"><Button Content="Đánh dấu đã trả lời" Click="LiveArchiveMarkReplied_Click"/><Button Content="Xóa mục đã lưu chọn" Click="DeleteLiveArchive_Click"/></WrapPanel>
+                        </Grid>
+                    </Grid>
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Sản phẩm trên live" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="Sản phẩm đang ghim (đang giới thiệu — bình luận không nhắc tên SP sẽ tra theo SP này)"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <ComboBox x:Name="LivePinnedProductBox" Grid.Column="0" Margin="4" Height="32" DisplayMemberPath="Name"/><Button Grid.Column="1" Content="Bỏ ghim" Click="ClearPin_Click"/></Grid>
+                        <DataGrid x:Name="LiveProductsGrid" Height="220" Margin="4" AutoGenerateColumns="False" IsReadOnly="True">
+                            <DataGrid.Columns><DataGridTextColumn Header="Sản phẩm" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="Giá" Binding="{Binding EffectivePrice, StringFormat=N0}" Width="80"/><DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusDisplay}" Width="85"/></DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="Insert — chèn hình/video lên live qua OBS" FontSize="20" FontWeight="Bold" Margin="4,22,4,12"/>
+                        <TextBlock Text="Media trong thư viện"/>
+                        <ComboBox x:Name="LiveInsertBox" Margin="4" Height="32" DisplayMemberPath="Title"/>
+                        <Button Content="Chiếu insert lên OBS ngay" Click="ShowInsertOnObs_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Insert được nạp vào Media Source của OBS (tên nguồn ở tab Tổng quan/Cấu hình) và phát ngay — dùng để hiện ảnh khuyến mãi, bảng giá, video giới thiệu giữa buổi live. Cần kết nối OBS trước." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
                     </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </TabItem>
             <TabItem Header="TikTok Shop (V2)">

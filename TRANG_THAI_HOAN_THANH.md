@@ -180,6 +180,20 @@ Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLA
 test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
 lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
 
+## K. LÔ 04/12/2026 (TỐI, TIẾP) — V2.3.0: PIPELINE 6 BƯỚC + MÀN HÌNH GIÁM SÁT LIVE
+
+Chủ dự án gửi sơ đồ quy trình trả lời 6 bước (có bước KIỂM TRA ĐỘ TIN CẬY) và
+ảnh mẫu giao diện giám sát live (Hàn Quốc: preview live + kho chat + danh sách
+SP + insert). Đã làm (build sạch 0/0):
+- `ReplyPipelineService`: phân loại 7 loại câu hỏi, tra SP theo tên/mã hoặc SP
+  ghim, sinh trả lời từ CommentAssistantService (đã mở rộng: hỏi phân loại +
+  fallback SP ghim), chấm tin cậy 0–100 có lý do/dữ kiện, phân dải Cao/TB/Thấp.
+  Luồng live CHỈ tự phát TTS khi Cao; bộ lọc hàng loạt hiển thị % tin cậy.
+- Tab đổi tên "Giám sát Live", 3 cột như ảnh mẫu: kết nối | feed + kho bình
+  luận đã lưu (xóa/đánh dấu trả lời tại chỗ) | SP trên live (ghim + bảng giá)
+  + Insert chiếu lên OBS qua SetMediaFileAsync/PlayMediaAsync.
+- Chưa test thật với live/OBS trên Windows như các lô trước.
+
 ## J. LÔ 04/12/2026 (TỐI, TIẾP) — V2.2.0: ĐỌC COMMENT + TRẢ LỜI TRỰC TIẾP TRÊN LIVE
 
 Chủ dự án nói rõ yêu cầu: đọc comment và tự sinh trả lời TRỰC TIẾP trên

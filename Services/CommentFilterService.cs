@@ -17,7 +17,8 @@ public enum CommentCategory
 }
 
 /// <summary>One comment after filtering, with its suggested reply when it deserves one.</summary>
-public sealed record FilteredComment(string Author, string Content, CommentCategory Category, string Reason, string SuggestedReply)
+public sealed record FilteredComment(string Author, string Content, CommentCategory Category, string Reason, string SuggestedReply,
+    int Confidence = 0, ConfidenceLevel Level = ConfidenceLevel.Low, QuestionType QuestionType = QuestionType.Other)
 {
     public string CategoryDisplay => Category switch
     {
@@ -26,6 +27,9 @@ public sealed record FilteredComment(string Author, string Content, CommentCateg
         CommentCategory.Question => "Câu hỏi — ưu tiên trả lời",
         _ => "Thường"
     };
+    public string ConfidenceDisplay => Category is CommentCategory.Question or CommentCategory.Normal
+        ? $"Tin cậy {Confidence}% ({(Level == ConfidenceLevel.High ? "Cao — tự trả lời được" : Level == ConfidenceLevel.Medium ? "Trung bình — nên duyệt" : "Thấp — trả lời tay")})"
+        : "";
     public override string ToString() => $"[{CategoryDisplay}] {Author}: {Content}";
 }
 
@@ -46,35 +50,46 @@ public sealed class CommentFilterService
     private static readonly string[] QuestionKeywords = { "giá", "bao nhiêu", "còn hàng", "còn không", "hết hàng", "size", "màu", "ship", "vận chuyển", "giao hàng", "đặt hàng", "mua", "order", "freeship", "phí ship", "ở đâu", "số điện thoại shop", "tư vấn", "?" };
     private static readonly Regex LinkRegex = new(@"(https?://|www\.|\.com|\.vn|\.net|\.io)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex PhoneRegex = new(@"(\+?84|0)(\s|\.)?\d{3}(\s|\.)?\d{3}(\s|\.)?\d{3,4}", RegexOptions.Compiled);
-    private readonly CommentAssistantService _assistant = new();
+
+    /// <summary>
+    /// Gate check shared by the batch filter and the reply pipeline:
+    /// returns the hide-category (Spam/Blocked) + reason, or null when the
+    /// comment passes the gate.
+    /// </summary>
+    public (CommentCategory Category, string Reason)? CheckGate(string content, IReadOnlyList<string> blockWords)
+    {
+        string lower = content.ToLowerInvariant();
+        string? blocked = blockWords.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w) && lower.Contains(w.Trim().ToLowerInvariant()));
+        if (blocked != null) return (CommentCategory.Blocked, $"Chứa từ cấm: {blocked}");
+        if (LinkRegex.IsMatch(content)) return (CommentCategory.Spam, "Chứa link");
+        if (PhoneRegex.IsMatch(content)) return (CommentCategory.Spam, "Chứa số điện thoại");
+        string? spam = SpamKeywords.FirstOrDefault(k => lower.Contains(k));
+        if (spam != null) return (CommentCategory.Spam, $"Từ khóa spam: {spam}");
+        if (content.Length >= 12 && content.Distinct().Count() <= 3) return (CommentCategory.Spam, "Lặp ký tự");
+        return null;
+    }
 
     /// <param name="blockWords">Operator's block list (one entry per word/phrase).</param>
-    public List<FilteredComment> Filter(IEnumerable<(string Author, string Content)> comments, IReadOnlyList<string> blockWords, IReadOnlyList<Product> products)
+    public List<FilteredComment> Filter(IEnumerable<(string Author, string Content)> comments, IReadOnlyList<string> blockWords, IReadOnlyList<Product> products, Product? pinnedProduct = null)
     {
+        var pipeline = new ReplyPipelineService();
         var result = new List<FilteredComment>();
         foreach (var (author, content) in comments)
         {
             if (string.IsNullOrWhiteSpace(content)) continue;
-            string lower = content.ToLowerInvariant();
-
-            string? blocked = blockWords.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w) && lower.Contains(w.Trim().ToLowerInvariant()));
-            if (blocked != null)
+            var gate = CheckGate(content, blockWords);
+            if (gate != null)
             {
-                result.Add(new FilteredComment(author, content, CommentCategory.Blocked, $"Chứa từ cấm: {blocked}", ""));
+                result.Add(new FilteredComment(author, content, gate.Value.Category, gate.Value.Reason, ""));
                 continue;
             }
-            if (LinkRegex.IsMatch(content)) { result.Add(new( author, content, CommentCategory.Spam, "Chứa link", "")); continue; }
-            if (PhoneRegex.IsMatch(content)) { result.Add(new(author, content, CommentCategory.Spam, "Chứa số điện thoại", "")); continue; }
-            string? spam = SpamKeywords.FirstOrDefault(k => lower.Contains(k));
-            if (spam != null) { result.Add(new(author, content, CommentCategory.Spam, $"Từ khóa spam: {spam}", "")); continue; }
-            if (content.Length >= 12 && content.Distinct().Count() <= 3) { result.Add(new(author, content, CommentCategory.Spam, "Lặp ký tự", "")); continue; }
 
-            bool isQuestion = QuestionKeywords.Any(k => lower.Contains(k));
-            string reply = _assistant.SuggestReply(content, products);
+            bool isQuestion = QuestionKeywords.Any(k => content.ToLowerInvariant().Contains(k));
+            var reply = pipeline.Process(author, content, products, pinnedProduct, blockWords);
             result.Add(new FilteredComment(author, content,
                 isQuestion ? CommentCategory.Question : CommentCategory.Normal,
                 isQuestion ? "Hỏi mua hàng" : "",
-                reply));
+                reply.Answer, reply.Confidence, reply.Level, reply.QuestionType));
         }
         // Reply-priority first, ordinary next, hidden ones last.
         return result.OrderBy(c => c.Category switch

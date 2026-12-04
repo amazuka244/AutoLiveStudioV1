@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private readonly CommentFilterService _commentFilter = new();
     private List<FilteredComment> _filteredComments = new();
     private readonly LiveCommentService _liveComments = new();
+    private readonly ReplyPipelineService _replyPipeline = new();
     private readonly ObservableCollection<string> _liveFeed = new();
     private readonly Queue<string> _speechQueue = new();
     private bool _speechLoopRunning;
@@ -65,6 +66,10 @@ public partial class MainWindow : Window
         AvatarProductBox.ItemsSource = _products;
         TikTokProductBox.ItemsSource = _products;
         LiveFeedListBox.ItemsSource = _liveFeed;
+        LiveArchiveListBox.ItemsSource = _chatMessages;
+        LivePinnedProductBox.ItemsSource = _products;
+        LiveProductsGrid.ItemsSource = _products;
+        LiveInsertBox.ItemsSource = _mediaItems;
         _liveComments.CommentReceived += comment => Dispatcher.Invoke(() => OnLiveCommentReceived(comment));
         _liveComments.StatusChanged += message => Dispatcher.Invoke(() => { LiveStatusText.Text = "Trạng thái: " + message; Log("Live comment: " + message); });
         _liveComments.ErrorOccurred += message => Dispatcher.Invoke(() => { LiveStatusText.Text = "Trạng thái: LỖI — " + message; Log("Live comment lỗi: " + message); });
@@ -656,7 +661,7 @@ public partial class MainWindow : Window
         if (parsed.Count == 0) { MessageBox.Show("Chưa có bình luận nào để lọc (mỗi dòng một bình luận)."); return; }
         _database.SetSetting("CommentBlockWords", BlockWordsBox.Text);
         var blockWords = BlockWordsBox.Text.Split('\n').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
-        _filteredComments = _commentFilter.Filter(parsed, blockWords, _products.ToList());
+        _filteredComments = _commentFilter.Filter(parsed, blockWords, _products.ToList(), LivePinnedProductBox.SelectedItem as Product);
         FilterResultsListBox.ItemsSource = _filteredComments;
         FilterDetailBox.Clear();
         int questions = _filteredComments.Count(c => c.Category == CommentCategory.Question);
@@ -667,7 +672,7 @@ public partial class MainWindow : Window
     private void FilterResultsListBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (FilterResultsListBox.SelectedItem is not FilteredComment item) { FilterDetailBox.Clear(); return; }
-        FilterDetailBox.Text = $"{item.Author}: {item.Content}\nPhân loại: {item.CategoryDisplay}{(string.IsNullOrEmpty(item.Reason) ? "" : " — " + item.Reason)}\nGợi ý trả lời: {(string.IsNullOrEmpty(item.SuggestedReply) ? "(không — bình luận bị ẩn)" : item.SuggestedReply)}";
+        FilterDetailBox.Text = $"{item.Author}: {item.Content}\nPhân loại: {item.CategoryDisplay}{(string.IsNullOrEmpty(item.Reason) ? "" : " — " + item.Reason)}\n{(string.IsNullOrEmpty(item.ConfidenceDisplay) ? "" : item.ConfidenceDisplay + " — loại câu hỏi: " + item.QuestionType + "\n")}Gợi ý trả lời: {(string.IsNullOrEmpty(item.SuggestedReply) ? "(không — bình luận bị ẩn)" : item.SuggestedReply)}";
     }
 
     private void SaveFilteredQuestions_Click(object sender, RoutedEventArgs e)
@@ -885,27 +890,82 @@ public partial class MainWindow : Window
 
     private void OnLiveCommentReceived(LiveComment comment)
     {
+        // The owner's 6-step pipeline: receive -> classify -> product lookup
+        // -> generate -> confidence check -> deliver by band.
         var blockWords = BlockWordsBox.Text.Split('\n').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
-        var filtered = _commentFilter.Filter(new[] { (comment.Author, comment.Content) }, blockWords, _products.ToList());
-        var item = filtered.Count > 0 ? filtered[0] : new FilteredComment(comment.Author, comment.Content, CommentCategory.Normal, "", "");
-        string line = item.Category switch
+        var pinned = LivePinnedProductBox.SelectedItem as Product;
+        var result = _replyPipeline.Process(comment.Author, comment.Content, _products.ToList(), pinned, blockWords);
+
+        string line;
+        switch (result.Category)
         {
-            CommentCategory.Question => $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}\n    → TRẢ LỜI: {item.SuggestedReply}",
-            CommentCategory.Spam or CommentCategory.Blocked => $"[{comment.ReceivedAt:HH:mm:ss}] (đã ẩn — {item.Reason}) {comment.Author}: {comment.Content}",
-            _ => $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}"
-        };
+            case CommentCategory.Spam:
+            case CommentCategory.Blocked:
+                line = $"[{comment.ReceivedAt:HH:mm:ss}] (đã ẩn — {result.Reasons.FirstOrDefault()}) {comment.Author}: {comment.Content}";
+                break;
+            case CommentCategory.Question when result.Level == ConfidenceLevel.High:
+                line = $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}\n    → TRẢ LỜI (tin cậy {result.Confidence}% — tự phát): {result.Answer}";
+                break;
+            case CommentCategory.Question when result.Level == ConfidenceLevel.Medium:
+                line = $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}\n    → GỢI Ý (tin cậy {result.Confidence}% — chờ duyệt): {result.Answer}";
+                break;
+            case CommentCategory.Question:
+                line = $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}\n    → CẦN TRẢ LỜI TAY (tin cậy {result.Confidence}%): {string.Join(" ", result.Reasons)}";
+                break;
+            default:
+                line = $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}";
+                break;
+        }
         _liveFeed.Insert(0, line);
         while (_liveFeed.Count > 200) _liveFeed.RemoveAt(_liveFeed.Count - 1);
 
-        if (item.Category == CommentCategory.Question)
+        if (result.Category == CommentCategory.Question)
         {
-            _database.SaveChatMessage(new ChatMessage { Author = comment.Author, Content = comment.Content, SuggestedReply = item.SuggestedReply });
+            _database.SaveChatMessage(new ChatMessage { Author = comment.Author, Content = comment.Content, SuggestedReply = result.Answer });
             RefreshChatMessages();
-            if (LiveAutoSpeakBox.IsChecked == true && !string.IsNullOrWhiteSpace(item.SuggestedReply))
+            // Step 6 gate: ONLY high-confidence answers are spoken on the live.
+            if (result.Level == ConfidenceLevel.High && LiveAutoSpeakBox.IsChecked == true && !string.IsNullOrWhiteSpace(result.Answer))
             {
-                string spoken = item.SuggestedReply.Length > 280 ? item.SuggestedReply[..280] : item.SuggestedReply;
+                string spoken = result.Answer.Length > 280 ? result.Answer[..280] : result.Answer;
                 EnqueueSpeech($"Trả lời bạn {comment.Author}: {spoken}");
             }
+        }
+    }
+
+    private void ClearPin_Click(object sender, RoutedEventArgs e) => LivePinnedProductBox.SelectedItem = null;
+
+    private void DeleteLiveArchive_Click(object sender, RoutedEventArgs e)
+    {
+        if (LiveArchiveListBox.SelectedItem is not ChatMessage message) { MessageBox.Show("Chọn một mục trong kho bình luận đã lưu."); return; }
+        _database.DeleteChatMessage(message.Id);
+        RefreshChatMessages();
+        Log("Đã xóa một bình luận khỏi kho lưu.");
+    }
+
+    private void LiveArchiveMarkReplied_Click(object sender, RoutedEventArgs e)
+    {
+        if (LiveArchiveListBox.SelectedItem is not ChatMessage message) { MessageBox.Show("Chọn một mục trong kho bình luận đã lưu."); return; }
+        message.IsReplied = true;
+        _database.SaveChatMessage(message);
+        RefreshChatMessages();
+        Log("Đã đánh dấu đã trả lời: " + message.Content);
+    }
+
+    private async void ShowInsertOnObs_Click(object sender, RoutedEventArgs e)
+    {
+        if (LiveInsertBox.SelectedItem is not MediaItem item) { MessageBox.Show("Chọn media insert trong thư viện."); return; }
+        if (!_obs.IsConnected) { MessageBox.Show("Chưa kết nối OBS. Kết nối OBS ở tab Tổng quan trước.", "Chưa kết nối OBS", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        try
+        {
+            string inputName = ObsInputNameBox.Text.Trim();
+            await _obs.SetMediaFileAsync(inputName, item.FilePath);
+            await _obs.PlayMediaAsync(inputName);
+            Log("Đã chiếu insert lên OBS: " + item.Title);
+        }
+        catch (Exception ex)
+        {
+            Log("Chiếu insert lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi chiếu insert", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

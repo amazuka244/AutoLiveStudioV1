@@ -10,7 +10,7 @@ namespace AutoLiveStudioV1.Services;
 /// </summary>
 public sealed class CommentAssistantService
 {
-    public string SuggestReply(string comment, IReadOnlyList<Product> products)
+    public string SuggestReply(string comment, IReadOnlyList<Product> products, Product? pinnedProduct = null)
     {
         string text = (comment ?? "").ToLowerInvariant();
 
@@ -21,6 +21,18 @@ public sealed class CommentAssistantService
         bool asksPrice = text.Contains("giá") || text.Contains("bao nhiêu") || text.Contains("nhieu tien") || text.Contains("nhiêu tiền");
         bool asksShip = text.Contains("ship") || text.Contains("giao hàng") || text.Contains("giao hang") || text.Contains("vận chuyển");
         bool asksStock = text.Contains("còn hàng") || text.Contains("con hang") || text.Contains("hết hàng");
+        bool asksVariant = text.Contains("size") || text.Contains("màu") || text.Contains("mau ") || text.Contains("phân loại");
+
+        // No product named in the comment: fall back to the product pinned
+        // on the live (the one being presented) for product questions.
+        if (matched == null && pinnedProduct != null && (asksPrice || asksStock || asksVariant))
+            matched = pinnedProduct;
+        if (matched != null && asksVariant)
+        {
+            return !string.IsNullOrWhiteSpace(matched.Variants)
+                ? $"Dạ {matched.Name} có các phân loại: {matched.Variants}. Bạn chọn phân loại ngay trong giỏ hàng giúp shop nhé!"
+                : $"Dạ bạn xem giúp shop mục phân loại của {matched.Name} trong giỏ hàng nhé, shop có ghi đầy đủ ở đó ạ!";
+        }
 
         if (matched != null)
         {

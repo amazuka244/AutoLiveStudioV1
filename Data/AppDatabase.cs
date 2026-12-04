@@ -860,6 +860,17 @@ CREATE TABLE IF NOT EXISTS AIJobs(
         return result;
     }
 
+    /// <summary>Delete one stored chat message (its saved responses cascade).</summary>
+    public void DeleteChatMessage(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ChatMessages WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     // ================= V2: AI JOBS =================
 
     public long CreateAiJob(string jobType, string title)
