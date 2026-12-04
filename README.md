@@ -3,12 +3,13 @@
 Ứng dụng Windows WPF (.NET 8) để quản lý sản phẩm, kịch bản, thư viện media và điều khiển OBS Studio qua OBS WebSocket v5.
 
 ## V1 làm được gì?
-- Tạo/xóa sản phẩm và lưu SQLite.
-- Lưu kịch bản livestream.
-- Lưu danh sách file video/âm thanh.
+- Tạo/sửa/xóa/tìm kiếm sản phẩm và lưu SQLite: mã SP (không trùng), giá bán, giá khuyến mãi, đặc điểm nổi bật, màu/size, ảnh, video, link, trạng thái đang bán/ngừng bán + lọc theo trạng thái.
+- Lưu kịch bản livestream, chia kịch bản thành nhiều đoạn có thứ tự, gắn sản phẩm liên quan, trạng thái nháp/đã duyệt, xem trước toàn bộ kịch bản.
+- Lưu danh sách file video/âm thanh/ảnh, hiển thị thời lượng + dung lượng, cảnh báo file bị di chuyển/mất, xem trước media ngay trong ứng dụng.
 - Chọn video avatar MP4, nạp vào OBS Media Source.
-- Kết nối OBS WebSocket v5 và gửi lệnh StartStream/StopStream.
-- Ghi log tại `%LOCALAPPDATA%\AutoLiveStudio\Logs`.
+- Kết nối OBS WebSocket v5 và gửi lệnh StartStream/StopStream; mỗi lần live được ghi thành một LiveSession trong database.
+- Sao lưu / khôi phục database từ tab Tổng quan.
+- Ghi log tại `%LOCALAPPDATA%\AutoLiveStudio\Logs` và trong bảng SystemLogs; cấu hình OBS (trừ mật khẩu) được lưu trong bảng AppSettings.
 
 ## Chưa có trong V1
 - Chưa tự sinh avatar AI, chưa tự tạo giọng nói TTS.

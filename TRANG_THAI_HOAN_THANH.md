@@ -56,9 +56,9 @@ code-behind, tên control, encoding). Build thật phải xác nhận bằng Vis
 | G0 Khởi tạo | Repo Git đã có, tài liệu kiến trúc đã có | PM ký duyệt phạm vi, chỉ định Owner |
 | G1 Móng nhà | Project .NET 8 WPF hoàn chỉnh, hết lỗi build tĩnh | **Build thật trên Visual Studio (Windows)** + ảnh bằng chứng |
 | G2 Kiến trúc | ARCHITECTURE.md đã có, luồng UI → Service → DB/OBS đúng quy ước | Duyệt sơ đồ, chốt màn hình Cấu hình (chưa có) |
-| G3 Database | Products, Scripts, MediaItems, Playlists, PlaylistItems + CRUD | Bảng ScriptSegments, LiveSessions, AppSettings, SystemLogs; backup/restore; test report |
-| G4 Sản phẩm | Thêm/sửa/xóa/tìm kiếm, chặn tên trống + giá âm | Các trường mở rộng (mã SP, giá KM, ảnh, trạng thái); lọc theo trạng thái; test tiếng Việt |
-| G5 Kịch bản/Media | Lưu kịch bản, thư viện media, xóa an toàn, cảnh báo mất file | Kịch bản nhiều đoạn (ScriptSegments), xem trước video, hiển thị thời lượng |
+| G3 Database | Products, Scripts, MediaItems, Playlists, PlaylistItems + CRUD; **từ 04/12: thêm ScriptSegments, LiveSessions, AppSettings, SystemLogs + backup/restore (mục F)** | Test report trên Windows |
+| G4 Sản phẩm | Thêm/sửa/xóa/tìm kiếm, chặn tên trống + giá âm; **từ 04/12: đủ trường mở rộng + lọc theo trạng thái + chặn mã SP trùng (mục F)** | Test tiếng Việt trên Windows |
+| G5 Kịch bản/Media | Lưu kịch bản, thư viện media, xóa an toàn, cảnh báo mất file; **từ 04/12: kịch bản nhiều đoạn + tab Kịch bản, xem trước media, thời lượng/dung lượng (mục F)** | Bộ dữ liệu demo được duyệt |
 | G6 OBS | Kết nối WS v5 + xác thực, nạp media, Start/Stop stream, trạng thái media/stream, kiểm tra input | Test với OBS thật: sai mật khẩu, OBS tắt giữa chừng, preview + âm thanh |
 | G7 Tích hợp V1 | Toàn bộ luồng đã nối | Chạy đủ 15 test case + test lỗi trên Windows, quay video demo, PM + QA ký |
 | G8 Phát hành | README/QUICKSTART đã có | Build Release, bộ cài, cài thử máy sạch, tag v1.0.0 |
@@ -66,6 +66,53 @@ code-behind, tên control, encoding). Build thật phải xác nhận bằng Vis
 | G10 AI/TTS | Chưa làm — đúng thứ tự | **Jessica chọn nhà cung cấp TTS/avatar + ngân sách + quyền thương mại trước** |
 | G11 TikTok | **BLOCKED theo đúng quy định của checklist** | Chỉ mở khi có quyền/API TikTok chính thức; tuyệt đối không dùng cookie scraping |
 | G12 Vận hành | Chưa tới giai đoạn | Sau G11 |
+
+## F. LÔ G3+G4+G5 BỔ SUNG NGÀY 04/12/2026 (Muse thực hiện theo yêu cầu của Richard)
+
+Cách làm như mục A–C: đọc toàn bộ source, sửa code, kiểm tra tĩnh (XAML hợp lệ XML,
+45/45 handler khớp code-behind, mọi binding khớp property của model, không trùng
+định nghĩa method, cân bằng ngoặc, UTF-8). Máy của Muse là Linux, **chưa build thật
+bằng Visual Studio** — cần xác nhận build trên Windows như mục E.
+
+### G3 — Database
+- Thêm 4 bảng còn thiếu: `ScriptSegments` (G3-03), `LiveSessions` (G3-07),
+  `AppSettings` (G3-08), `SystemLogs` (G3-09) — tạo bằng `CREATE TABLE IF NOT EXISTS`.
+- Migration tại chỗ cho database cũ: tự thêm cột mới vào Products/MediaItems/Scripts
+  nếu chưa có (kiểm tra qua `PRAGMA table_info`), không mất dữ liệu cũ.
+- Backup/restore database (G3-23): nút "Sao lưu database" / "Khôi phục database" ở
+  tab Tổng quan; khôi phục xong tự chạy lại migration để backup cũ vẫn dùng được.
+- `AppSettings` được dùng thật: ứng dụng lưu/đọc lại địa chỉ OBS + tên Media Source
+  (KHÔNG lưu mật khẩu OBS).
+- `SystemLogs`: mọi dòng log trên màn hình đồng thời ghi vào database.
+- `LiveSessions`: bấm BẮT ĐẦU LIVE thì mở một session, bấm DỪNG LIVE thì đóng session.
+- Xóa sản phẩm không làm hỏng kịch bản liên quan: kịch bản được gỡ liên kết
+  (`ProductId = NULL`) thay vì bị chặn xóa.
+
+### G4 — Sản phẩm
+- Đủ trường mở rộng theo checklist 8.2: mã SP, giá bán, giá khuyến mãi, mô tả ngắn,
+  đặc điểm nổi bật, màu sắc/size, FAQ, ảnh (chọn file), video (chọn file), link sản phẩm,
+  trạng thái Đang bán/Ngừng bán. Giá hiệu lực = giá KM khi 0 < giá KM < giá bán.
+- Lọc danh sách theo trạng thái (G4-07) + tìm kiếm thêm theo mã SP (G4-06).
+- Chặn mã SP trùng khi lưu (kiểm tra trong `AppDatabase.SaveProduct`, báo rõ mã bị trùng).
+- Form có nút "Làm mới form"; grid hiển thị thêm Mã SP, Giá KM, Trạng thái.
+
+### G5 — Kịch bản và Media
+- Tab "Kịch bản" mới: danh sách kịch bản (G5-01), tạo mới (G5-02), gắn sản phẩm
+  liên quan (G5-03), chia đoạn và lưu từng đoạn (G5-04/G5-05), sắp xếp đoạn lên/xuống
+  (G5-06), sửa/xóa đoạn (G5-07), xem trước toàn bộ kịch bản đã ghép đoạn (G5-08),
+  trạng thái Nháp/Đã duyệt (G5-09).
+- Media: thêm được ảnh vào thư viện (G5-12, nút "Thêm ảnh"); grid hiển thị thời lượng,
+  dung lượng và cột cảnh báo MẤT FILE (G5-14/G5-17).
+- Xem trước media (G5-15): khung preview trong tab Thư viện media — ảnh hiện trực tiếp,
+  video/âm thanh phát bằng MediaElement; khi xem trước, thời lượng thật của file được
+  tự lưu lại vào thư viện (G5-14).
+
+### Còn lại sau lô này (không thuộc G3–G5 hoặc cần Windows/OBS thật)
+- Build thật + chạy 15 test case G7 trên Windows, quay video demo (mục E).
+- G6: test OBS thật (sai mật khẩu, OBS tắt giữa chừng, preview + âm thanh).
+- G8: build Release, bộ cài, tag v1.0.0.
+- G9-07: video dự phòng khi media lỗi; test playlist chạy dài / mất kết nối OBS.
+- G10 AI/TTS và G11 TikTok: giữ nguyên trạng thái chờ quyết định/quyền chính thức.
 
 ## E. VIỆC JESSICA CẦN LÀM TRÊN WINDOWS ĐỂ CHỐT V1
 

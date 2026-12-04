@@ -57,28 +57,56 @@
                         <CheckBox Content="Đã cấu hình đầu ra TikTok hợp lệ" Margin="6"/>
                         <CheckBox Content="Đã kiểm tra hình ảnh và âm thanh" Margin="6"/>
                         <TextBlock Text="V1 dùng avatar video MP4 dựng sẵn. AI tạo avatar, TTS và trả lời bình luận sẽ được tích hợp ở các bước tiếp theo." Foreground="#475569" TextWrapping="Wrap" Margin="6,14,6,0"/>
+                        <TextBlock Text="Dữ liệu" FontSize="18" FontWeight="Bold" Margin="4,20,4,8"/>
+                        <WrapPanel><Button Content="Sao lưu database" Click="BackupDatabase_Click" Background="#DBEAFE"/><Button Content="Khôi phục database" Click="RestoreDatabase_Click"/></WrapPanel>
                     </StackPanel>
                 </Grid>
             </TabItem>
             <TabItem Header="Sản phẩm">
                 <Grid Margin="16">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,8,0">
                         <TextBlock Text="Thông tin sản phẩm" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="Mã sản phẩm (không trùng)"/><TextBox x:Name="ProductSkuBox"/>
                         <TextBlock Text="Tên sản phẩm"/><TextBox x:Name="ProductNameBox"/>
                         <TextBlock Text="Giá bán (VNĐ)"/><TextBox x:Name="ProductPriceBox" Text="0"/>
-                        <TextBlock Text="Mô tả"/><TextBox x:Name="ProductDescriptionBox" Height="90" AcceptsReturn="True" TextWrapping="Wrap"/>
-                        <TextBlock Text="Câu hỏi thường gặp"/><TextBox x:Name="ProductFaqBox" Height="90" AcceptsReturn="True" TextWrapping="Wrap"/>
-                        <WrapPanel><Button Content="Thêm / Lưu sản phẩm" Click="AddProduct_Click" Background="#DBEAFE"/><Button Content="Sửa sản phẩm chọn" Click="EditProduct_Click"/><Button Content="Xóa sản phẩm chọn" Click="DeleteProduct_Click"/></WrapPanel>
+                        <TextBlock Text="Giá khuyến mãi (VNĐ, 0 = không KM)"/><TextBox x:Name="ProductSalePriceBox" Text="0"/>
+                        <TextBlock Text="Trạng thái"/>
+                        <ComboBox x:Name="ProductStatusBox" Margin="4" Height="32">
+                            <ComboBoxItem Content="Đang bán" IsSelected="True"/>
+                            <ComboBoxItem Content="Ngừng bán"/>
+                        </ComboBox>
+                        <TextBlock Text="Mô tả ngắn"/><TextBox x:Name="ProductDescriptionBox" Height="60" AcceptsReturn="True" TextWrapping="Wrap"/>
+                        <TextBlock Text="Đặc điểm nổi bật"/><TextBox x:Name="ProductHighlightsBox" Height="50" AcceptsReturn="True" TextWrapping="Wrap"/>
+                        <TextBlock Text="Màu sắc / size"/><TextBox x:Name="ProductVariantsBox"/>
+                        <TextBlock Text="Câu hỏi thường gặp"/><TextBox x:Name="ProductFaqBox" Height="60" AcceptsReturn="True" TextWrapping="Wrap"/>
+                        <TextBlock Text="Ảnh sản phẩm (đường dẫn file)"/><TextBox x:Name="ProductImagePathBox"/>
+                        <Button Content="Chọn ảnh..." Click="ChooseProductImage_Click" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Video sản phẩm (đường dẫn file)"/><TextBox x:Name="ProductVideoPathBox"/>
+                        <Button Content="Chọn video..." Click="ChooseProductVideo_Click" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Link sản phẩm"/><TextBox x:Name="ProductUrlBox"/>
+                        <WrapPanel><Button Content="Thêm / Lưu sản phẩm" Click="AddProduct_Click" Background="#DBEAFE"/><Button Content="Sửa sản phẩm chọn" Click="EditProduct_Click"/><Button Content="Xóa sản phẩm chọn" Click="DeleteProduct_Click"/><Button Content="Làm mới form" Click="ClearProductForm_Click"/></WrapPanel>
                     </StackPanel>
+                    </ScrollViewer>
                     <Grid Grid.Column="1" Margin="14,4,4,4">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <TextBox x:Name="ProductSearchBox" Grid.Row="0" Margin="0,0,0,8" TextChanged="ProductSearchBox_TextChanged"/>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBox x:Name="ProductSearchBox" Width="300" Margin="0,0,8,0" TextChanged="ProductSearchBox_TextChanged"/>
+                            <ComboBox x:Name="ProductStatusFilterBox" Width="160" Height="32" SelectionChanged="ProductStatusFilterBox_SelectionChanged">
+                                <ComboBoxItem Content="Tất cả trạng thái" IsSelected="True"/>
+                                <ComboBoxItem Content="Đang bán"/>
+                                <ComboBoxItem Content="Ngừng bán"/>
+                            </ComboBox>
+                        </StackPanel>
                         <DataGrid x:Name="ProductsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="60"/>
+                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="50"/>
+                            <DataGridTextColumn Header="Mã SP" Binding="{Binding Sku}" Width="90"/>
                             <DataGridTextColumn Header="Tên sản phẩm" Binding="{Binding Name}" Width="2*"/>
-                            <DataGridTextColumn Header="Giá" Binding="{Binding Price, StringFormat=N0}" Width="120"/>
+                            <DataGridTextColumn Header="Giá" Binding="{Binding Price, StringFormat=N0}" Width="100"/>
+                            <DataGridTextColumn Header="Giá KM" Binding="{Binding SalePrice, StringFormat=N0}" Width="100"/>
+                            <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusDisplay}" Width="90"/>
                             <DataGridTextColumn Header="Mô tả" Binding="{Binding Description}" Width="3*"/>
                         </DataGrid.Columns>
                         </DataGrid>
@@ -87,11 +115,62 @@
             </TabItem>
             <TabItem Header="Thư viện media">
                 <Grid Margin="16">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <WrapPanel><Button Content="Thêm video vào thư viện" Click="AddMedia_Click"/><Button Content="Xóa media chọn" Click="DeleteMedia_Click"/><Button Content="Làm mới" Click="RefreshMedia_Click"/></WrapPanel>
-                    <DataGrid x:Name="MediaGrid" Grid.Row="1" Margin="4,12,4,4" AutoGenerateColumns="False" IsReadOnly="True">
-                        <DataGrid.Columns><DataGridTextColumn Header="Tên" Binding="{Binding Title}" Width="180"/><DataGridTextColumn Header="Đường dẫn" Binding="{Binding FilePath}" Width="*"/><DataGridTextColumn Header="Loại" Binding="{Binding MediaType}" Width="100"/></DataGrid.Columns>
-                    </DataGrid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="360"/></Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" Margin="0,0,14,0">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <WrapPanel><Button Content="Thêm video/âm thanh" Click="AddMedia_Click"/><Button Content="Thêm ảnh" Click="AddImageMedia_Click"/><Button Content="Xóa media chọn" Click="DeleteMedia_Click"/><Button Content="Làm mới" Click="RefreshMedia_Click"/></WrapPanel>
+                        <DataGrid x:Name="MediaGrid" Grid.Row="1" Margin="4,12,4,4" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                            <DataGrid.Columns><DataGridTextColumn Header="Tên" Binding="{Binding Title}" Width="160"/><DataGridTextColumn Header="Đường dẫn" Binding="{Binding FilePath}" Width="*"/><DataGridTextColumn Header="Loại" Binding="{Binding MediaType}" Width="70"/><DataGridTextColumn Header="Thời lượng" Binding="{Binding DurationDisplay}" Width="80"/><DataGridTextColumn Header="Dung lượng" Binding="{Binding FileSizeDisplay}" Width="90"/><DataGridTextColumn Header="File" Binding="{Binding ExistsDisplay}" Width="70"/></DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Xem trước media" FontSize="18" FontWeight="Bold" Margin="4,4,4,8"/>
+                        <Border BorderBrush="#D9E1EF" BorderThickness="1" CornerRadius="10" Background="Black" Height="220">
+                            <Grid>
+                                <MediaElement x:Name="MediaPreviewPlayer" LoadedBehavior="Manual" UnloadedBehavior="Stop" MediaOpened="MediaPreviewPlayer_MediaOpened"/>
+                                <Image x:Name="MediaPreviewImage" Stretch="Uniform"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="MediaPreviewText" Text="Chưa xem trước media nào" Foreground="#64748B" TextWrapping="Wrap" Margin="4,8,4,4"/>
+                        <WrapPanel><Button Content="Xem trước media chọn" Click="PreviewMedia_Click" Background="#DBEAFE"/><Button Content="Dừng xem trước" Click="StopPreviewMedia_Click"/></WrapPanel>
+                        <TextBlock Text="Khi xem trước video/âm thanh, thời lượng thật sẽ tự lưu vào thư viện." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Kịch bản">
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,8,0">
+                        <TextBlock Text="Kịch bản" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="Tiêu đề kịch bản"/><TextBox x:Name="ScriptDocTitleBox"/>
+                        <TextBlock Text="Sản phẩm liên quan"/>
+                        <ComboBox x:Name="ScriptProductBox" Margin="4" Height="32" DisplayMemberPath="Name"/>
+                        <TextBlock Text="Trạng thái"/>
+                        <ComboBox x:Name="ScriptStatusBox" Margin="4" Height="32">
+                            <ComboBoxItem Content="Nháp" IsSelected="True"/>
+                            <ComboBoxItem Content="Đã duyệt"/>
+                        </ComboBox>
+                        <TextBlock Text="Nội dung tóm tắt"/><TextBox x:Name="ScriptDocBodyBox" Height="70" AcceptsReturn="True" TextWrapping="Wrap"/>
+                        <WrapPanel><Button Content="Lưu kịch bản" Click="SaveScriptDoc_Click" Background="#DBEAFE"/><Button Content="Kịch bản mới" Click="NewScriptDoc_Click"/><Button Content="Xóa kịch bản" Click="DeleteScriptDoc_Click"/></WrapPanel>
+                        <TextBlock Text="Danh sách kịch bản" FontWeight="SemiBold" Margin="4,14,4,4"/>
+                        <ListBox x:Name="ScriptsListBox" Height="170" Margin="4" DisplayMemberPath="Title" SelectionChanged="ScriptsListBox_SelectionChanged"/>
+                        <Button Content="Làm mới danh sách" Click="RefreshScripts_Click" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1" Margin="14,4,4,4">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="150"/></Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="Đoạn kịch bản" FontSize="18" FontWeight="Bold" Margin="4,0,4,8"/>
+                            <TextBlock Text="Tiêu đề đoạn"/><TextBox x:Name="SegmentTitleBox"/>
+                            <TextBlock Text="Nội dung đoạn"/><TextBox x:Name="SegmentBodyBox" Height="60" AcceptsReturn="True" TextWrapping="Wrap"/>
+                            <TextBlock Text="Thời lượng dự kiến (giây)"/><TextBox x:Name="SegmentDurationBox" Text="0"/>
+                            <WrapPanel><Button Content="Thêm / Lưu đoạn" Click="SaveSegment_Click" Background="#DBEAFE"/><Button Content="Xóa đoạn" Click="DeleteSegment_Click"/><Button Content="↑" Click="MoveSegmentUp_Click" Width="35"/><Button Content="↓" Click="MoveSegmentDown_Click" Width="35"/></WrapPanel>
+                        </StackPanel>
+                        <ListBox x:Name="SegmentsListBox" Grid.Row="1" Margin="4,10,4,4" SelectionChanged="SegmentsListBox_SelectionChanged"/>
+                        <TextBlock Grid.Row="2" Text="Xem trước toàn bộ kịch bản" FontWeight="SemiBold" Margin="4,10,4,4"/>
+                        <TextBox x:Name="ScriptPreviewBox" Grid.Row="3" Margin="4" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </Grid>
                 </Grid>
             </TabItem>
             <TabItem Header="Danh sách phát">

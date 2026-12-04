@@ -23,6 +23,12 @@ public partial class MainWindow : Window
     private Playlist? _selectedPlaylist;
     private long _editingProductId;
     private string _productFilter = "";
+    private string? _productStatusFilter;
+    private long? _liveSessionId;
+    private readonly ObservableCollection<ScriptDocument> _scripts = new();
+    private readonly ObservableCollection<ScriptSegment> _segments = new();
+    private ScriptDocument? _selectedScript;
+    private long _editingSegmentId;
 
     public MainWindow()
     {
@@ -31,24 +37,37 @@ public partial class MainWindow : Window
         MediaGrid.ItemsSource = _mediaItems;
         PlaylistsGrid.ItemsSource = _playlists;
         PlaylistItemsListBox.ItemsSource = _currentPlaylistItems;
-        
+        ScriptsListBox.ItemsSource = _scripts;
+        SegmentsListBox.ItemsSource = _segments;
+        ScriptProductBox.ItemsSource = _products;
+
+        // Restore non-secret OBS settings saved in AppSettings (G3-08).
+        // The WebSocket password is never persisted.
+        string? savedObsUrl = _database.GetSetting("ObsUrl");
+        if (!string.IsNullOrWhiteSpace(savedObsUrl)) ObsUrlBox.Text = savedObsUrl;
+        string? savedInput = _database.GetSetting("ObsInputName");
+        if (!string.IsNullOrWhiteSpace(savedInput)) ObsInputNameBox.Text = savedInput;
+
         // Initialize PlaylistService
         _playlistService = new PlaylistService(_database, _obs);
         _playlistService.ItemChanged += OnPlaylistItemChanged;
         _playlistService.PlaylistError += OnPlaylistError;
-        
+
         RefreshProducts();
         RefreshMedia();
         RefreshPlaylists();
+        RefreshScripts();
         Log("Auto Live Studio V1 đã khởi động.");
     }
 
     private void RefreshProducts()
     {
         _products.Clear();
-        foreach (var item in _database.GetProducts())
+        foreach (var item in _database.GetProducts(_productStatusFilter))
         {
-            if (_productFilter.Length > 0 && !item.Name.Contains(_productFilter, StringComparison.OrdinalIgnoreCase)) continue;
+            if (_productFilter.Length > 0
+                && !item.Name.Contains(_productFilter, StringComparison.OrdinalIgnoreCase)
+                && !item.Sku.Contains(_productFilter, StringComparison.OrdinalIgnoreCase)) continue;
             _products.Add(item);
         }
     }
@@ -56,6 +75,17 @@ public partial class MainWindow : Window
     private void ProductSearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         _productFilter = ProductSearchBox.Text.Trim();
+        RefreshProducts();
+    }
+
+    private void ProductStatusFilterBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        _productStatusFilter = ProductStatusFilterBox.SelectedIndex switch
+        {
+            1 => ProductStatus.Active,
+            2 => ProductStatus.Inactive,
+            _ => null
+        };
         RefreshProducts();
     }
 
@@ -93,6 +123,8 @@ public partial class MainWindow : Window
             File.AppendAllText(Path.Combine(folder, DateTime.Now.ToString("yyyyMMdd") + ".log"), line);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Log file write failed: " + ex.Message); }
+        try { _database.AddSystemLog(message); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("System log DB write failed: " + ex.Message); }
     }
 
     private void SetStatus(string text, bool connected)
@@ -106,6 +138,8 @@ public partial class MainWindow : Window
         try
         {
             await _obs.ConnectAsync(ObsUrlBox.Text.Trim(), ObsPasswordBox.Password);
+            _database.SetSetting("ObsUrl", ObsUrlBox.Text.Trim());
+            _database.SetSetting("ObsInputName", ObsInputNameBox.Text.Trim());
             SetStatus("Đã kết nối OBS", true);
             Log("Kết nối OBS WebSocket thành công.");
             await _obs.RequestAsync("GetVersion");
@@ -158,6 +192,7 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(_selectedMediaPath) || !File.Exists(_selectedMediaPath)) throw new FileNotFoundException("Chưa chọn video avatar hợp lệ.");
             await _obs.SetMediaFileAsync(ObsInputNameBox.Text.Trim(), _selectedMediaPath);
             await _obs.StartStreamAsync();
+            _liveSessionId = _database.StartLiveSession(ObsInputNameBox.Text.Trim(), _selectedMediaPath);
             SetStatus("Đang yêu cầu OBS phát live", true);
             Log("Đã gửi yêu cầu StartStream tới OBS. Hãy xác nhận trạng thái phát trên OBS.");
         }
@@ -171,6 +206,7 @@ public partial class MainWindow : Window
         {
             if (!_obs.IsConnected) throw new InvalidOperationException("Chưa kết nối OBS.");
             await _obs.StopStreamAsync();
+            if (_liveSessionId is long sessionId) { _database.EndLiveSession(sessionId); _liveSessionId = null; }
             SetStatus("Đã gửi yêu cầu dừng live", true);
             Log("Đã gửi yêu cầu StopStream tới OBS.");
         }
@@ -181,22 +217,72 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(ProductNameBox.Text)) { MessageBox.Show("Nhập tên sản phẩm."); return; }
         if (!decimal.TryParse(ProductPriceBox.Text, out decimal price) || price < 0) { MessageBox.Show("Giá sản phẩm không hợp lệ."); return; }
-        _database.SaveProduct(new Product { Id = _editingProductId, Name = ProductNameBox.Text.Trim(), Price = price, Description = ProductDescriptionBox.Text.Trim(), FrequentlyAskedQuestions = ProductFaqBox.Text.Trim() });
+        if (!decimal.TryParse(ProductSalePriceBox.Text, out decimal salePrice) || salePrice < 0) { MessageBox.Show("Giá khuyến mãi không hợp lệ."); return; }
+        try
+        {
+            _database.SaveProduct(new Product
+            {
+                Id = _editingProductId,
+                Sku = ProductSkuBox.Text.Trim(),
+                Name = ProductNameBox.Text.Trim(),
+                Price = price,
+                SalePrice = salePrice,
+                Description = ProductDescriptionBox.Text.Trim(),
+                Highlights = ProductHighlightsBox.Text.Trim(),
+                Variants = ProductVariantsBox.Text.Trim(),
+                FrequentlyAskedQuestions = ProductFaqBox.Text.Trim(),
+                ImagePath = ProductImagePathBox.Text.Trim(),
+                VideoPath = ProductVideoPathBox.Text.Trim(),
+                ProductUrl = ProductUrlBox.Text.Trim(),
+                Status = ProductStatusBox.SelectedIndex == 1 ? ProductStatus.Inactive : ProductStatus.Active
+            });
+        }
+        catch (InvalidOperationException ex) { MessageBox.Show(ex.Message, "Mã sản phẩm trùng", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         RefreshProducts();
-        _editingProductId = 0;
-        ProductNameBox.Clear(); ProductPriceBox.Text = "0"; ProductDescriptionBox.Clear(); ProductFaqBox.Clear();
+        ClearProductForm();
         Log("Đã lưu sản phẩm.");
     }
+
+    private void ClearProductForm()
+    {
+        _editingProductId = 0;
+        ProductSkuBox.Clear(); ProductNameBox.Clear(); ProductPriceBox.Text = "0"; ProductSalePriceBox.Text = "0";
+        ProductDescriptionBox.Clear(); ProductHighlightsBox.Clear(); ProductVariantsBox.Clear(); ProductFaqBox.Clear();
+        ProductImagePathBox.Clear(); ProductVideoPathBox.Clear(); ProductUrlBox.Clear();
+        ProductStatusBox.SelectedIndex = 0;
+    }
+
+    private void ClearProductForm_Click(object sender, RoutedEventArgs e) => ClearProductForm();
 
     private void EditProduct_Click(object sender, RoutedEventArgs e)
     {
         if (ProductsGrid.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm cần sửa."); return; }
         _editingProductId = product.Id;
+        ProductSkuBox.Text = product.Sku;
         ProductNameBox.Text = product.Name;
         ProductPriceBox.Text = product.Price.ToString();
+        ProductSalePriceBox.Text = product.SalePrice.ToString();
         ProductDescriptionBox.Text = product.Description;
+        ProductHighlightsBox.Text = product.Highlights;
+        ProductVariantsBox.Text = product.Variants;
         ProductFaqBox.Text = product.FrequentlyAskedQuestions;
-        Log("Đang sửa sản phẩm: " + product.Name + ". Nhập nội dung mới rồi bấm 'Thêm sản phẩm' để lưu.");
+        ProductImagePathBox.Text = product.ImagePath;
+        ProductVideoPathBox.Text = product.VideoPath;
+        ProductUrlBox.Text = product.ProductUrl;
+        ProductStatusBox.SelectedIndex = product.Status == ProductStatus.Inactive ? 1 : 0;
+        Log("Đang sửa sản phẩm: " + product.Name + ". Nhập nội dung mới rồi bấm 'Thêm / Lưu sản phẩm' để lưu.");
+    }
+
+    private void ChooseProductImage_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Chọn ảnh sản phẩm", Filter = "Ảnh|*.jpg;*.jpeg;*.png;*.webp;*.bmp" };
+        if (dialog.ShowDialog() == true) ProductImagePathBox.Text = dialog.FileName;
+    }
+
+    private void ChooseProductVideo_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Chọn video sản phẩm", Filter = "Video|*.mp4;*.mov;*.mkv;*.avi" };
+        if (dialog.ShowDialog() == true) ProductVideoPathBox.Text = dialog.FileName;
     }
 
     private void DeleteProduct_Click(object sender, RoutedEventArgs e)
@@ -226,10 +312,221 @@ public partial class MainWindow : Window
         Log("Đã xóa media khỏi thư viện: " + media.Title);
     }
 
+    private void AddImageMedia_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Chọn ảnh", Filter = "Ảnh|*.jpg;*.jpeg;*.png;*.webp;*.bmp" };
+        if (dialog.ShowDialog() != true) return;
+        _database.AddMedia(new MediaItem { Title = Path.GetFileNameWithoutExtension(dialog.FileName), FilePath = dialog.FileName, MediaType = "image" });
+        RefreshMedia(); Log("Đã thêm ảnh vào thư viện.");
+    }
+
+    private MediaItem? SelectedMediaItem => MediaGrid.SelectedItem as MediaItem;
+
+    private void PreviewMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMediaItem is not MediaItem media) { MessageBox.Show("Chọn media cần xem trước."); return; }
+        if (!File.Exists(media.FilePath)) { MessageBox.Show("File media không còn tồn tại: " + media.FilePath, "Mất file", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        MediaPreviewText.Text = media.Title + " — " + media.FilePath;
+        if (media.MediaType == "image")
+        {
+            MediaPreviewPlayer.Stop();
+            MediaPreviewPlayer.Source = null;
+            MediaPreviewImage.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(media.FilePath));
+        }
+        else
+        {
+            MediaPreviewImage.Source = null;
+            MediaPreviewPlayer.Source = new Uri(media.FilePath);
+            MediaPreviewPlayer.Play();
+        }
+        Log("Đang xem trước media: " + media.Title);
+    }
+
+    private void StopPreviewMedia_Click(object sender, RoutedEventArgs e)
+    {
+        MediaPreviewPlayer.Stop();
+        MediaPreviewPlayer.Source = null;
+        MediaPreviewImage.Source = null;
+        MediaPreviewText.Text = "Chưa xem trước media nào";
+    }
+
+    private void MediaPreviewPlayer_MediaOpened(object sender, RoutedEventArgs e)
+    {
+        // Persist the real duration the first time a file is previewed (G5-14).
+        if (SelectedMediaItem is MediaItem media && MediaPreviewPlayer.NaturalDuration.HasTimeSpan)
+        {
+            double seconds = MediaPreviewPlayer.NaturalDuration.TimeSpan.TotalSeconds;
+            if (seconds > 0 && media.DurationSeconds != seconds)
+            {
+                _database.UpdateMediaDuration(media.Id, seconds);
+                RefreshMedia();
+            }
+        }
+    }
+
+    private void BackupDatabase_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Title = "Sao lưu database", Filter = "SQLite database|*.db", FileName = "autolive-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".db" };
+        if (dialog.ShowDialog() != true) return;
+        try { _database.BackupDatabase(dialog.FileName); Log("Đã sao lưu database: " + dialog.FileName); MessageBox.Show("Đã sao lưu database."); }
+        catch (Exception ex) { Log("Sao lưu lỗi: " + ex.Message); MessageBox.Show(ex.Message, "Lỗi sao lưu", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    private void RestoreDatabase_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Chọn file backup để khôi phục", Filter = "SQLite database|*.db" };
+        if (dialog.ShowDialog() != true) return;
+        if (MessageBox.Show("Khôi phục sẽ THAY database hiện tại bằng file backup. Tiếp tục?", "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try
+        {
+            _database.RestoreDatabase(dialog.FileName);
+            RefreshProducts(); RefreshMedia(); RefreshPlaylists(); RefreshScripts();
+            Log("Đã khôi phục database từ: " + dialog.FileName);
+            MessageBox.Show("Đã khôi phục database.");
+        }
+        catch (Exception ex) { Log("Khôi phục lỗi: " + ex.Message); MessageBox.Show(ex.Message, "Lỗi khôi phục", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    // ====== SCRIPT DOCUMENTS + SEGMENTS (G5) ======
+
+    private void RefreshScripts()
+    {
+        _scripts.Clear();
+        foreach (var script in _database.GetScripts()) _scripts.Add(script);
+    }
+
+    private void RefreshScripts_Click(object sender, RoutedEventArgs e) => RefreshScripts();
+
+    private void RefreshSegments()
+    {
+        _segments.Clear();
+        if (_selectedScript != null)
+            foreach (var segment in _database.GetScriptSegments(_selectedScript.Id)) _segments.Add(segment);
+        UpdateScriptPreview();
+    }
+
+    private void UpdateScriptPreview()
+    {
+        if (_selectedScript == null) { ScriptPreviewBox.Text = ""; return; }
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_selectedScript.Body)) lines.Add(_selectedScript.Body);
+        foreach (var segment in _segments)
+        {
+            lines.Add("");
+            lines.Add($"[{segment.SequenceOrder + 1}] {segment.Title}" + (segment.DurationSeconds > 0 ? $" ({segment.DurationSeconds}s)" : ""));
+            lines.Add(segment.Body);
+        }
+        ScriptPreviewBox.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    private void SaveScriptDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(ScriptDocTitleBox.Text)) { MessageBox.Show("Nhập tiêu đề kịch bản."); return; }
+        var script = _selectedScript ?? new ScriptDocument();
+        script.Title = ScriptDocTitleBox.Text.Trim();
+        script.Body = ScriptDocBodyBox.Text.Trim();
+        script.ProductId = (ScriptProductBox.SelectedItem as Product)?.Id;
+        script.Status = ScriptStatusBox.SelectedIndex == 1 ? ScriptStatus.Approved : ScriptStatus.Draft;
+        _database.SaveScript(script);
+        _selectedScript = script;
+        RefreshScripts();
+        ScriptsListBox.SelectedItem = _scripts.FirstOrDefault(s => s.Id == script.Id);
+        Log("Đã lưu kịch bản: " + script.Title);
+    }
+
+    private void NewScriptDoc_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedScript = null;
+        _editingSegmentId = 0;
+        ScriptsListBox.SelectedItem = null;
+        ScriptDocTitleBox.Clear(); ScriptDocBodyBox.Clear();
+        ScriptProductBox.SelectedItem = null; ScriptStatusBox.SelectedIndex = 0;
+        SegmentTitleBox.Clear(); SegmentBodyBox.Clear(); SegmentDurationBox.Text = "0";
+        _segments.Clear();
+        UpdateScriptPreview();
+    }
+
+    private void DeleteScriptDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedScript == null) { MessageBox.Show("Chọn kịch bản cần xóa."); return; }
+        if (MessageBox.Show($"Xóa kịch bản '{_selectedScript.Title}' và toàn bộ đoạn của nó?", "Xác nhận", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _database.DeleteScript(_selectedScript.Id);
+        Log("Đã xóa kịch bản: " + _selectedScript.Title);
+        NewScriptDoc_Click(sender, e);
+        RefreshScripts();
+    }
+
+    private void ScriptsListBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ScriptsListBox.SelectedItem is not ScriptDocument script) return;
+        _selectedScript = script;
+        _editingSegmentId = 0;
+        ScriptDocTitleBox.Text = script.Title;
+        ScriptDocBodyBox.Text = script.Body;
+        ScriptProductBox.SelectedItem = _products.FirstOrDefault(p => p.Id == script.ProductId);
+        ScriptStatusBox.SelectedIndex = script.Status == ScriptStatus.Approved ? 1 : 0;
+        RefreshSegments();
+    }
+
+    private void SaveSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedScript == null) { MessageBox.Show("Lưu hoặc chọn một kịch bản trước."); return; }
+        if (string.IsNullOrWhiteSpace(SegmentTitleBox.Text)) { MessageBox.Show("Nhập tiêu đề đoạn."); return; }
+        if (!int.TryParse(SegmentDurationBox.Text, out int duration) || duration < 0) { MessageBox.Show("Thời lượng đoạn không hợp lệ."); return; }
+        var segment = new ScriptSegment
+        {
+            Id = _editingSegmentId,
+            ScriptId = _selectedScript.Id,
+            Title = SegmentTitleBox.Text.Trim(),
+            Body = SegmentBodyBox.Text.Trim(),
+            DurationSeconds = duration,
+            SequenceOrder = _editingSegmentId == 0 ? _segments.Count : (_segments.FirstOrDefault(s => s.Id == _editingSegmentId)?.SequenceOrder ?? _segments.Count)
+        };
+        _database.SaveScriptSegment(segment);
+        _editingSegmentId = 0;
+        SegmentTitleBox.Clear(); SegmentBodyBox.Clear(); SegmentDurationBox.Text = "0";
+        RefreshSegments();
+        Log("Đã lưu đoạn kịch bản: " + segment.Title);
+    }
+
+    private void DeleteSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (SegmentsListBox.SelectedItem is not ScriptSegment segment) { MessageBox.Show("Chọn đoạn cần xóa."); return; }
+        _database.DeleteScriptSegment(segment.Id);
+        _editingSegmentId = 0;
+        RefreshSegments();
+        Log("Đã xóa đoạn: " + segment.Title);
+    }
+
+    private void SegmentsListBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (SegmentsListBox.SelectedItem is not ScriptSegment segment) return;
+        _editingSegmentId = segment.Id;
+        SegmentTitleBox.Text = segment.Title;
+        SegmentBodyBox.Text = segment.Body;
+        SegmentDurationBox.Text = segment.DurationSeconds.ToString();
+    }
+
+    private void MoveSegmentUp_Click(object sender, RoutedEventArgs e) => MoveSegment(-1);
+    private void MoveSegmentDown_Click(object sender, RoutedEventArgs e) => MoveSegment(1);
+
+    private void MoveSegment(int delta)
+    {
+        int index = SegmentsListBox.SelectedIndex;
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= _segments.Count) return;
+        (_segments[index].SequenceOrder, _segments[target].SequenceOrder) = (_segments[target].SequenceOrder, _segments[index].SequenceOrder);
+        _database.ReorderScriptSegments(_segments.ToList());
+        _segments.Move(index, target);
+        SegmentsListBox.SelectedIndex = target;
+        UpdateScriptPreview();
+    }
+
     private void SaveScript_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(ScriptTitleBox.Text) || string.IsNullOrWhiteSpace(ScriptBodyBox.Text)) { MessageBox.Show("Nhập tiêu đề và nội dung kịch bản."); return; }
         _database.SaveScript(ScriptTitleBox.Text.Trim(), ScriptBodyBox.Text.Trim());
+        RefreshScripts();
         Log("Đã lưu kịch bản: " + ScriptTitleBox.Text.Trim());
         MessageBox.Show("Đã lưu kịch bản vào database.");
     }

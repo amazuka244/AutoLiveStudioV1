@@ -7,15 +7,19 @@ namespace AutoLiveStudioV1.Data;
 public sealed class AppDatabase
 {
     private readonly string _connectionString;
+    private readonly string _dbPath;
 
     public AppDatabase()
     {
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AutoLiveStudio");
         Directory.CreateDirectory(folder);
-        string dbPath = Path.Combine(folder, "autolive.db");
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
+        _dbPath = Path.Combine(folder, "autolive.db");
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString();
         Initialize();
     }
+
+    /// <summary>Full path of the SQLite file (used by backup/restore, G3).</summary>
+    public string DbPath => _dbPath;
 
     private void Initialize()
     {
@@ -42,6 +46,15 @@ CREATE TABLE IF NOT EXISTS Scripts(
  Body TEXT NOT NULL,
  CreatedAt TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ScriptSegments(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ ScriptId INTEGER NOT NULL,
+ Title TEXT NOT NULL DEFAULT '',
+ Body TEXT NOT NULL DEFAULT '',
+ SequenceOrder INTEGER NOT NULL DEFAULT 0,
+ DurationSeconds INTEGER NOT NULL DEFAULT 0,
+ FOREIGN KEY(ScriptId) REFERENCES Scripts(Id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS Playlists(
  Id INTEGER PRIMARY KEY AUTOINCREMENT,
  Name TEXT NOT NULL,
@@ -61,24 +74,100 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
  FOREIGN KEY(PlaylistId) REFERENCES Playlists(Id) ON DELETE CASCADE,
  FOREIGN KEY(MediaFileId) REFERENCES MediaItems(Id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS LiveSessions(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ StartedAt TEXT NOT NULL,
+ EndedAt TEXT,
+ ObsInputName TEXT NOT NULL DEFAULT '',
+ MediaPath TEXT NOT NULL DEFAULT '',
+ Note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS AppSettings(
+ Key TEXT PRIMARY KEY,
+ Value TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS SystemLogs(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ CreatedAt TEXT NOT NULL,
+ Level TEXT NOT NULL DEFAULT 'Info',
+ Message TEXT NOT NULL DEFAULT ''
+);
 ";
         command.ExecuteNonQuery();
+
+        // Migrations for databases created by earlier versions: add the
+        // G4/G5 columns in place so existing data is never lost.
+        EnsureColumn(connection, "Products", "Sku", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "SalePrice", "REAL NOT NULL DEFAULT 0");
+        EnsureColumn(connection, "Products", "Highlights", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "Variants", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "ImagePath", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "VideoPath", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "ProductUrl", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Products", "Status", "TEXT NOT NULL DEFAULT 'Active'");
+        EnsureColumn(connection, "MediaItems", "DurationSeconds", "REAL");
+        EnsureColumn(connection, "MediaItems", "FileSizeBytes", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(connection, "MediaItems", "CreatedAt", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Scripts", "ProductId", "INTEGER");
+        EnsureColumn(connection, "Scripts", "Status", "TEXT NOT NULL DEFAULT 'Draft'");
+        EnsureColumn(connection, "Scripts", "UpdatedAt", "TEXT NOT NULL DEFAULT ''");
     }
 
-    public List<Product> GetProducts()
+    private static void EnsureColumn(SqliteConnection connection, string table, string column, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.CommandText = $"PRAGMA table_info({table})";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        alter.ExecuteNonQuery();
+    }
+
+    private static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+    private static long LastInsertRowId(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT last_insert_rowid()";
+        return Convert.ToInt64(command.ExecuteScalar());
+    }
+
+    // ================= PRODUCTS (G4) =================
+
+    public List<Product> GetProducts(string? statusFilter = null)
     {
         var result = new List<Product>();
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Name, Price, Description, FrequentlyAskedQuestions FROM Products ORDER BY Id DESC";
+        command.CommandText = "SELECT Id, Sku, Name, Price, SalePrice, Description, Highlights, Variants, FrequentlyAskedQuestions, ImagePath, VideoPath, ProductUrl, Status FROM Products"
+            + (string.IsNullOrEmpty(statusFilter) ? "" : " WHERE Status=$status")
+            + " ORDER BY Id DESC";
+        if (!string.IsNullOrEmpty(statusFilter)) command.Parameters.AddWithValue("$status", statusFilter);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             result.Add(new Product
             {
-                Id = reader.GetInt64(0), Name = reader.GetString(1), Price = Convert.ToDecimal(reader.GetDouble(2)),
-                Description = reader.GetString(3), FrequentlyAskedQuestions = reader.GetString(4)
+                Id = reader.GetInt64(0),
+                Sku = reader.GetString(1),
+                Name = reader.GetString(2),
+                Price = Convert.ToDecimal(reader.GetDouble(3)),
+                SalePrice = Convert.ToDecimal(reader.GetDouble(4)),
+                Description = reader.GetString(5),
+                Highlights = reader.GetString(6),
+                Variants = reader.GetString(7),
+                FrequentlyAskedQuestions = reader.GetString(8),
+                ImagePath = reader.GetString(9),
+                VideoPath = reader.GetString(10),
+                ProductUrl = reader.GetString(11),
+                Status = reader.GetString(12)
             });
         }
         return result;
@@ -88,20 +177,40 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
+
+        // G4 test rule: a non-empty product code must be unique.
+        if (!string.IsNullOrWhiteSpace(product.Sku))
+        {
+            using var dup = connection.CreateCommand();
+            dup.CommandText = "SELECT COUNT(*) FROM Products WHERE Sku=$sku AND Id<>$id";
+            dup.Parameters.AddWithValue("$sku", product.Sku.Trim());
+            dup.Parameters.AddWithValue("$id", product.Id);
+            if (Convert.ToInt64(dup.ExecuteScalar()) > 0)
+                throw new InvalidOperationException($"Mã sản phẩm '{product.Sku.Trim()}' đã tồn tại. Hãy dùng mã khác.");
+        }
+
         using var command = connection.CreateCommand();
         if (product.Id == 0)
         {
-            command.CommandText = "INSERT INTO Products(Name,Price,Description,FrequentlyAskedQuestions) VALUES($name,$price,$description,$faq)";
+            command.CommandText = "INSERT INTO Products(Sku,Name,Price,SalePrice,Description,Highlights,Variants,FrequentlyAskedQuestions,ImagePath,VideoPath,ProductUrl,Status) VALUES($sku,$name,$price,$salePrice,$description,$highlights,$variants,$faq,$image,$video,$url,$status)";
         }
         else
         {
-            command.CommandText = "UPDATE Products SET Name=$name,Price=$price,Description=$description, FrequentlyAskedQuestions=$faq WHERE Id=$id";
+            command.CommandText = "UPDATE Products SET Sku=$sku,Name=$name,Price=$price,SalePrice=$salePrice,Description=$description,Highlights=$highlights,Variants=$variants,FrequentlyAskedQuestions=$faq,ImagePath=$image,VideoPath=$video,ProductUrl=$url,Status=$status WHERE Id=$id";
             command.Parameters.AddWithValue("$id", product.Id);
         }
+        command.Parameters.AddWithValue("$sku", product.Sku.Trim());
         command.Parameters.AddWithValue("$name", product.Name);
         command.Parameters.AddWithValue("$price", product.Price);
+        command.Parameters.AddWithValue("$salePrice", product.SalePrice);
         command.Parameters.AddWithValue("$description", product.Description);
+        command.Parameters.AddWithValue("$highlights", product.Highlights);
+        command.Parameters.AddWithValue("$variants", product.Variants);
         command.Parameters.AddWithValue("$faq", product.FrequentlyAskedQuestions);
+        command.Parameters.AddWithValue("$image", product.ImagePath);
+        command.Parameters.AddWithValue("$video", product.VideoPath);
+        command.Parameters.AddWithValue("$url", product.ProductUrl);
+        command.Parameters.AddWithValue("$status", string.IsNullOrEmpty(product.Status) ? ProductStatus.Active : product.Status);
         command.ExecuteNonQuery();
     }
 
@@ -109,11 +218,21 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
+        // Scripts keep working after their product is deleted: unlink instead
+        // of blocking the delete (G3 data rule).
+        using (var unlink = connection.CreateCommand())
+        {
+            unlink.CommandText = "UPDATE Scripts SET ProductId=NULL WHERE ProductId=$id";
+            unlink.Parameters.AddWithValue("$id", id);
+            unlink.ExecuteNonQuery();
+        }
         using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Products WHERE Id=$id";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
+
+    // ================= MEDIA (G5) =================
 
     public List<MediaItem> GetMediaItems()
     {
@@ -121,35 +240,215 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id,Title,FilePath,MediaType FROM MediaItems ORDER BY Id DESC";
+        command.CommandText = "SELECT Id,Title,FilePath,MediaType,DurationSeconds,FileSizeBytes,CreatedAt FROM MediaItems ORDER BY Id DESC";
         using var reader = command.ExecuteReader();
-        while (reader.Read()) result.Add(new MediaItem { Id = reader.GetInt64(0), Title = reader.GetString(1), FilePath = reader.GetString(2), MediaType = reader.GetString(3) });
+        while (reader.Read())
+        {
+            result.Add(new MediaItem
+            {
+                Id = reader.GetInt64(0),
+                Title = reader.GetString(1),
+                FilePath = reader.GetString(2),
+                MediaType = reader.GetString(3),
+                DurationSeconds = reader.IsDBNull(4) ? null : reader.GetDouble(4),
+                FileSizeBytes = reader.GetInt64(5),
+                CreatedAt = DateTime.TryParse(reader.GetString(6), out var created) ? created : DateTime.MinValue
+            });
+        }
         return result;
     }
 
     public void AddMedia(MediaItem item)
     {
+        if (item.FileSizeBytes <= 0 && File.Exists(item.FilePath))
+            item.FileSizeBytes = new FileInfo(item.FilePath).Length;
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO MediaItems(Title,FilePath,MediaType) VALUES($title,$path,$type)";
+        command.CommandText = "INSERT INTO MediaItems(Title,FilePath,MediaType,DurationSeconds,FileSizeBytes,CreatedAt) VALUES($title,$path,$type,$duration,$size,$created)";
         command.Parameters.AddWithValue("$title", item.Title);
         command.Parameters.AddWithValue("$path", item.FilePath);
         command.Parameters.AddWithValue("$type", item.MediaType);
+        command.Parameters.AddWithValue("$duration", (object?)item.DurationSeconds ?? DBNull.Value);
+        command.Parameters.AddWithValue("$size", item.FileSizeBytes);
+        command.Parameters.AddWithValue("$created", Now());
         command.ExecuteNonQuery();
     }
 
-    public void SaveScript(string title, string body)
+    /// <summary>Store a duration measured during preview (G5-14/G5-15).</summary>
+    public void UpdateMediaDuration(long id, double durationSeconds)
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO Scripts(Title,Body,CreatedAt) VALUES($title,$body,$created)";
-        command.Parameters.AddWithValue("$title", title);
-        command.Parameters.AddWithValue("$body", body);
-        command.Parameters.AddWithValue("$created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        command.CommandText = "UPDATE MediaItems SET DurationSeconds=$duration WHERE Id=$id";
+        command.Parameters.AddWithValue("$duration", durationSeconds);
+        command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
+
+    public void DeleteMedia(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = "DELETE FROM PlaylistItems WHERE MediaFileId=$id";
+            cleanup.Parameters.AddWithValue("$id", id);
+            cleanup.ExecuteNonQuery();
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM MediaItems WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    // ================= SCRIPTS + SEGMENTS (G5) =================
+
+    /// <summary>Quick save used by the Overview tab. Returns the script id.</summary>
+    public long SaveScript(string title, string body)
+    {
+        return SaveScript(new ScriptDocument { Title = title, Body = body, Status = ScriptStatus.Draft });
+    }
+
+    public long SaveScript(ScriptDocument script)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        if (script.Id == 0)
+        {
+            command.CommandText = "INSERT INTO Scripts(Title,Body,CreatedAt,ProductId,Status,UpdatedAt) VALUES($title,$body,$created,$product,$status,$updated)";
+            command.Parameters.AddWithValue("$created", Now());
+        }
+        else
+        {
+            command.CommandText = "UPDATE Scripts SET Title=$title,Body=$body,ProductId=$product,Status=$status,UpdatedAt=$updated WHERE Id=$id";
+            command.Parameters.AddWithValue("$id", script.Id);
+        }
+        command.Parameters.AddWithValue("$title", script.Title);
+        command.Parameters.AddWithValue("$body", script.Body);
+        command.Parameters.AddWithValue("$product", (object?)script.ProductId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$status", string.IsNullOrEmpty(script.Status) ? ScriptStatus.Draft : script.Status);
+        command.Parameters.AddWithValue("$updated", Now());
+        command.ExecuteNonQuery();
+        if (script.Id == 0) script.Id = LastInsertRowId(connection);
+        return script.Id;
+    }
+
+    public List<ScriptDocument> GetScripts()
+    {
+        var result = new List<ScriptDocument>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,Title,Body,CreatedAt,ProductId,Status,UpdatedAt FROM Scripts ORDER BY Id DESC";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new ScriptDocument
+            {
+                Id = reader.GetInt64(0),
+                Title = reader.GetString(1),
+                Body = reader.GetString(2),
+                CreatedAt = DateTime.TryParse(reader.GetString(3), out var c) ? c : DateTime.MinValue,
+                ProductId = reader.IsDBNull(4) ? null : reader.GetInt64(4),
+                Status = reader.GetString(5),
+                UpdatedAt = DateTime.TryParse(reader.GetString(6), out var u) ? u : DateTime.MinValue
+            });
+        }
+        return result;
+    }
+
+    public void DeleteScript(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = "DELETE FROM ScriptSegments WHERE ScriptId=$id";
+            cleanup.Parameters.AddWithValue("$id", id);
+            cleanup.ExecuteNonQuery();
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Scripts WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public List<ScriptSegment> GetScriptSegments(long scriptId)
+    {
+        var result = new List<ScriptSegment>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,ScriptId,Title,Body,SequenceOrder,DurationSeconds FROM ScriptSegments WHERE ScriptId=$scriptId ORDER BY SequenceOrder";
+        command.Parameters.AddWithValue("$scriptId", scriptId);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new ScriptSegment
+            {
+                Id = reader.GetInt64(0),
+                ScriptId = reader.GetInt64(1),
+                Title = reader.GetString(2),
+                Body = reader.GetString(3),
+                SequenceOrder = reader.GetInt32(4),
+                DurationSeconds = reader.GetInt32(5)
+            });
+        }
+        return result;
+    }
+
+    public long SaveScriptSegment(ScriptSegment segment)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        if (segment.Id == 0)
+        {
+            command.CommandText = "INSERT INTO ScriptSegments(ScriptId,Title,Body,SequenceOrder,DurationSeconds) VALUES($script,$title,$body,$order,$duration)";
+        }
+        else
+        {
+            command.CommandText = "UPDATE ScriptSegments SET Title=$title,Body=$body,SequenceOrder=$order,DurationSeconds=$duration WHERE Id=$id";
+            command.Parameters.AddWithValue("$id", segment.Id);
+        }
+        command.Parameters.AddWithValue("$script", segment.ScriptId);
+        command.Parameters.AddWithValue("$title", segment.Title);
+        command.Parameters.AddWithValue("$body", segment.Body);
+        command.Parameters.AddWithValue("$order", segment.SequenceOrder);
+        command.Parameters.AddWithValue("$duration", segment.DurationSeconds);
+        command.ExecuteNonQuery();
+        if (segment.Id == 0) segment.Id = LastInsertRowId(connection);
+        return segment.Id;
+    }
+
+    public void DeleteScriptSegment(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ScriptSegments WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void ReorderScriptSegments(List<ScriptSegment> segments)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        foreach (var segment in segments)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE ScriptSegments SET SequenceOrder=$order WHERE Id=$id";
+            command.Parameters.AddWithValue("$order", segment.SequenceOrder);
+            command.Parameters.AddWithValue("$id", segment.Id);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    // ================= PLAYLISTS (G9, unchanged behaviour) =================
 
     public List<Playlist> GetPlaylists()
     {
@@ -185,7 +484,7 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
         {
             command.CommandText = @"INSERT INTO Playlists(Name,Description,RepeatMode,CurrentItemIndex,IsActive,CreatedAt,UpdatedAt) 
                                     VALUES($name,$description,$mode,$index,$active,$created,$updated)";
-            command.Parameters.AddWithValue("$created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            command.Parameters.AddWithValue("$created", Now());
         }
         else
         {
@@ -198,7 +497,7 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
         command.Parameters.AddWithValue("$mode", (int)playlist.RepeatMode);
         command.Parameters.AddWithValue("$index", playlist.CurrentItemIndex);
         command.Parameters.AddWithValue("$active", playlist.IsActive ? 1 : 0);
-        command.Parameters.AddWithValue("$updated", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        command.Parameters.AddWithValue("$updated", Now());
         command.ExecuteNonQuery();
     }
 
@@ -216,22 +515,6 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
         }
         using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Playlists WHERE Id=$id";
-        command.Parameters.AddWithValue("$id", id);
-        command.ExecuteNonQuery();
-    }
-
-    public void DeleteMedia(long id)
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using (var cleanup = connection.CreateCommand())
-        {
-            cleanup.CommandText = "DELETE FROM PlaylistItems WHERE MediaFileId=$id";
-            cleanup.Parameters.AddWithValue("$id", id);
-            cleanup.ExecuteNonQuery();
-        }
-        using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM MediaItems WHERE Id=$id";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
@@ -268,7 +551,7 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
         command.Parameters.AddWithValue("$playlistId", item.PlaylistId);
         command.Parameters.AddWithValue("$mediaId", item.MediaFileId);
         command.Parameters.AddWithValue("$order", item.SequenceOrder);
-        command.Parameters.AddWithValue("$created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        command.Parameters.AddWithValue("$created", Now());
         command.ExecuteNonQuery();
     }
 
@@ -294,5 +577,139 @@ CREATE TABLE IF NOT EXISTS PlaylistItems(
             command.Parameters.AddWithValue("$id", item.Id);
             command.ExecuteNonQuery();
         }
+    }
+
+    // ================= SETTINGS (G3-08) =================
+
+    public string? GetSetting(string key)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Value FROM AppSettings WHERE Key=$key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SetSetting(string key, string value)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO AppSettings(Key,Value) VALUES($key,$value) ON CONFLICT(Key) DO UPDATE SET Value=$value";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", value);
+        command.ExecuteNonQuery();
+    }
+
+    // ================= SYSTEM LOGS (G3-09) =================
+
+    public void AddSystemLog(string message, string level = "Info")
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO SystemLogs(CreatedAt,Level,Message) VALUES($created,$level,$message)";
+        command.Parameters.AddWithValue("$created", Now());
+        command.Parameters.AddWithValue("$level", level);
+        command.Parameters.AddWithValue("$message", message);
+        command.ExecuteNonQuery();
+    }
+
+    public List<SystemLogEntry> GetSystemLogs(int limit = 200)
+    {
+        var result = new List<SystemLogEntry>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,CreatedAt,Level,Message FROM SystemLogs ORDER BY Id DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new SystemLogEntry
+            {
+                Id = reader.GetInt64(0),
+                CreatedAt = DateTime.TryParse(reader.GetString(1), out var c) ? c : DateTime.MinValue,
+                Level = reader.GetString(2),
+                Message = reader.GetString(3)
+            });
+        }
+        return result;
+    }
+
+    // ================= LIVE SESSIONS (G3-07) =================
+
+    public long StartLiveSession(string obsInputName, string mediaPath, string note = "")
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO LiveSessions(StartedAt,ObsInputName,MediaPath,Note) VALUES($started,$input,$media,$note)";
+        command.Parameters.AddWithValue("$started", Now());
+        command.Parameters.AddWithValue("$input", obsInputName);
+        command.Parameters.AddWithValue("$media", mediaPath);
+        command.Parameters.AddWithValue("$note", note);
+        command.ExecuteNonQuery();
+        return LastInsertRowId(connection);
+    }
+
+    public void EndLiveSession(long sessionId)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE LiveSessions SET EndedAt=$ended WHERE Id=$id";
+        command.Parameters.AddWithValue("$ended", Now());
+        command.Parameters.AddWithValue("$id", sessionId);
+        command.ExecuteNonQuery();
+    }
+
+    public List<LiveSession> GetLiveSessions(int limit = 50)
+    {
+        var result = new List<LiveSession>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,StartedAt,EndedAt,ObsInputName,MediaPath,Note FROM LiveSessions ORDER BY Id DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new LiveSession
+            {
+                Id = reader.GetInt64(0),
+                StartedAt = DateTime.TryParse(reader.GetString(1), out var s) ? s : DateTime.MinValue,
+                EndedAt = reader.IsDBNull(2) ? null : (DateTime.TryParse(reader.GetString(2), out var e) ? e : null),
+                ObsInputName = reader.GetString(3),
+                MediaPath = reader.GetString(4),
+                Note = reader.GetString(5)
+            });
+        }
+        return result;
+    }
+
+    // ================= BACKUP / RESTORE (G3-23) =================
+
+    /// <summary>Copy the live database file to <paramref name="destinationPath"/>.</summary>
+    public void BackupDatabase(string destinationPath)
+    {
+        if (!File.Exists(_dbPath)) throw new FileNotFoundException("Chưa có file database để sao lưu.", _dbPath);
+        string? folder = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+        SqliteConnection.ClearAllPools();
+        File.Copy(_dbPath, destinationPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// Replace the live database with a backup file, then re-run schema
+    /// creation/migration so an older backup still works with this version.
+    /// </summary>
+    public void RestoreDatabase(string sourcePath)
+    {
+        if (!File.Exists(sourcePath)) throw new FileNotFoundException("Không tìm thấy file backup để khôi phục.", sourcePath);
+        SqliteConnection.ClearAllPools();
+        File.Copy(sourcePath, _dbPath, overwrite: true);
+        Initialize();
     }
 }
