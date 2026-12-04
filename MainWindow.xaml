@@ -255,6 +255,9 @@
                         <TextBlock Text="Ảnh chân dung avatar (để trống = dùng ảnh sản phẩm)"/>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBox x:Name="AvatarPortraitBox" Grid.Column="0"/><Button Grid.Column="1" Content="Chọn ảnh..." Click="AvatarPortraitBrowse_Click"/></Grid>
+                        <TextBlock Text="Hoặc VIDEO người mẫu làm nguồn nhân vật (để trống = dùng video sản phẩm nếu có; có video thì ưu tiên hơn ảnh — nhân vật giữ cử động/biểu cảm của video, chỉ thay khẩu hình theo giọng đọc)"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="AvatarSourceVideoBox" Grid.Column="0"/><Button Grid.Column="1" Content="Chọn video..." Click="AvatarSourceVideoBrowse_Click"/></Grid>
                         <TextBlock Text="Thư mục SadTalker (công cụ khớp khẩu hình, cài riêng — để trống = chỉ ghép ffmpeg, không khớp môi)"/>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBox x:Name="LipSyncToolDirBox" Grid.Column="0"/><Button Grid.Column="1" Content="Chọn thư mục..." Click="LipSyncToolDirBrowse_Click"/></Grid>

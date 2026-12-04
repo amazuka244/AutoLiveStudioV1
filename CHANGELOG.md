@@ -1,5 +1,21 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.4.0 (bản code, chờ kiểm thử vận hành trên Windows)
+Theo yêu cầu của chủ dự án: dùng VIDEO người mẫu làm nguồn nhân vật khớp khẩu hình.
+- `LipSyncService.Generate` nhận nguồn là **ảnh hoặc video**: nguồn video được
+  SadTalker tái diễn — nhân vật giữ nguyên cử động đầu/biểu cảm của video gốc,
+  chỉ thay khẩu hình theo giọng đọc mới. Cờ `--still` chỉ áp cho ảnh tĩnh.
+- Video nguồn ngắn hơn đoạn đọc sẽ được **tự lặp bằng ffmpeg** cho đủ độ dài
+  audio (độ dài WAV đọc từ header file); bản lặp lưu ngoài thư mục kết quả để
+  không lẫn với file SadTalker xuất ra. Không có ffmpeg thì dùng video gốc.
+- UI mục Avatar thêm ô "Video người mẫu làm nguồn nhân vật" + nút chọn video;
+  thứ tự ưu tiên nguồn: video chọn tay → video của sản phẩm (VideoPath) → ảnh
+  chân dung → ảnh sản phẩm. Nguồn video mà chưa cài SadTalker thì fallback
+  ghép ffmpeg như trước (không khớp môi, có ghi rõ trong nhật ký).
+- Build Release: **0 Warning, 0 Error**; handler XAML khớp đủ. Chưa kiểm thử
+  SadTalker với video nguồn thật trên Windows (cần cài SadTalker + máy có
+  GPU/CPU đủ mạnh; video nguồn nên rõ mặt, nhìn gần thẳng).
+
 ## 04/12/2026 — V2.3.0 (bản code, chờ kiểm thử vận hành trên Windows)
 Theo sơ đồ quy trình của chủ dự án + ảnh mẫu giao diện giám sát live Hàn Quốc:
 - **Pipeline trả lời 6 bước** (`ReplyPipelineService`): Nhận bình luận → Phân

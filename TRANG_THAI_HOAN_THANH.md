@@ -180,6 +180,17 @@ Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLA
 test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
 lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
 
+## L. LÔ 04/12/2026 (TỐI, TIẾP) — V2.4.0: VIDEO NGƯỜI MẪU LÀM NGUỒN NHÂN VẬT
+
+Chủ dự án chọn nâng cấp: dùng VIDEO người mẫu làm nguồn nhân vật khớp khẩu
+hình (thay vì chỉ ảnh tĩnh). Đã làm (build sạch 0/0):
+- LipSyncService: nguồn ảnh hoặc video; video → SadTalker tái diễn giữ cử
+  động/biểu cảm gốc, `--still` chỉ cho ảnh; tự lặp video bằng ffmpeg cho đủ
+  độ dài WAV (đọc header), bản lặp để ngoài result dir.
+- UI Avatar: thêm ô chọn video nguồn; ưu tiên: video chọn tay → VideoPath của
+  SP → ảnh chân dung → ảnh SP. Fallback ffmpeg giữ nguyên khi chưa cài SadTalker.
+- Chưa test SadTalker thật trên Windows như các lô trước.
+
 ## K. LÔ 04/12/2026 (TỐI, TIẾP) — V2.3.0: PIPELINE 6 BƯỚC + MÀN HÌNH GIÁM SÁT LIVE
 
 Chủ dự án gửi sơ đồ quy trình trả lời 6 bước (có bước KIỂM TRA ĐỘ TIN CẬY) và

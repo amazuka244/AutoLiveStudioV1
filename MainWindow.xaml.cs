@@ -588,12 +588,24 @@ public partial class MainWindow : Window
         MessageBox.Show("Đã sinh kịch bản và lưu vào tab Kịch bản (trạng thái Nháp). Xem nội dung ở ô bên trên.");
     }
 
+    private void AvatarSourceVideoBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Video|*.mp4;*.mov;*.avi;*.mkv;*.webm|Tất cả|*.*" };
+        if (dialog.ShowDialog() == true) AvatarSourceVideoBox.Text = dialog.FileName;
+    }
+
     private async void CreateAvatarVideo_Click(object sender, RoutedEventArgs e)
     {
         if (AvatarProductBox.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm trước."); return; }
-        string portrait = AvatarPortraitBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(portrait)) portrait = product.ImagePath?.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) { MessageBox.Show("Chưa có ảnh chân dung avatar (chọn ảnh hoặc đặt ảnh cho sản phẩm)."); return; }
+        // Source priority: explicit model video > product video > portrait
+        // image > product image. A video source keeps the model's own
+        // motion/expressions and only re-syncs the lips.
+        string portrait = AvatarSourceVideoBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) portrait = product.VideoPath?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) portrait = AvatarPortraitBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) portrait = product.ImagePath?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) { MessageBox.Show("Chưa có nguồn nhân vật (chọn video người mẫu, ảnh chân dung, hoặc đặt ảnh/video cho sản phẩm)."); return; }
+        bool sourceIsVideo = LipSyncService.IsVideoSource(portrait);
         if (!int.TryParse(TtsRateBox.Text, out int rate)) rate = 0;
         if (!int.TryParse(TtsVolumeBox.Text, out int volume)) volume = 100;
 
@@ -615,18 +627,20 @@ public partial class MainWindow : Window
             _database.AddMedia(new MediaItem { Title = "Giọng đọc avatar — " + product.Name, FilePath = wav, MediaType = "audio" });
 
             string output;
+            string? ffmpegPath = _compose.ResolveFfmpegPath(FfmpegPathBox.Text.Trim());
             if (_lipSync.IsConfigured(LipSyncToolDirBox.Text.Trim(), LipSyncPythonBox.Text.Trim(), out string python))
             {
-                Log("Đang chạy SadTalker khớp khẩu hình (có thể mất vài phút)...");
-                output = await Task.Run(() => _lipSync.Generate(LipSyncToolDirBox.Text.Trim(), python, portrait, wav, AppDataFolder("Videos")));
+                Log(sourceIsVideo
+                    ? "Đang chạy SadTalker với VIDEO nguồn nhân vật (giữ cử động gốc, khớp khẩu hình theo giọng đọc — có thể mất vài phút)..."
+                    : "Đang chạy SadTalker khớp khẩu hình (có thể mất vài phút)...");
+                output = await Task.Run(() => _lipSync.Generate(LipSyncToolDirBox.Text.Trim(), python, portrait, wav, AppDataFolder("Videos"), ffmpegPath));
                 Log("SadTalker xong: " + output);
             }
             else
             {
-                string? ffmpeg = _compose.ResolveFfmpegPath(FfmpegPathBox.Text.Trim());
-                if (ffmpeg == null) throw new InvalidOperationException("Chưa cấu hình SadTalker và cũng không tìm thấy ffmpeg. Cài SadTalker (khớp khẩu hình) hoặc ffmpeg (ghép thường) rồi thử lại.");
+                if (ffmpegPath == null) throw new InvalidOperationException("Chưa cấu hình SadTalker và cũng không tìm thấy ffmpeg. Cài SadTalker (khớp khẩu hình) hoặc ffmpeg (ghép thường) rồi thử lại.");
                 Log("Chưa có SadTalker — ghép video thường bằng ffmpeg (không khớp môi).");
-                await Task.Run(() => _compose.Compose(ffmpeg, portrait, wav, videoOut));
+                await Task.Run(() => _compose.Compose(ffmpegPath, portrait, wav, videoOut));
                 output = videoOut;
             }
             _database.CompleteAiJob(jobId, output);
