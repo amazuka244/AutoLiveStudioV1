@@ -1,5 +1,8 @@
 # Auto Live Studio V2
 
+## V2.2 thêm gì? (04/12/2026)
+- **Đọc comment + trả lời trực tiếp trên livestream**: tab Live Comment — app nghe bình luận TikTok LIVE theo thời gian thực (script `tools/live_comment_reader.py`, thư viện TikTokLive, luồng chat công khai), tự lọc spam/từ cấm, tự soạn trả lời cho câu hỏi mua hàng từ dữ liệu sản phẩm và **đọc câu trả lời lên live bằng giọng TTS** (kiểu host AI). Cần Python + `pip install TikTokLive` trên máy; Euler Stream API key miễn phí nếu TikTok yêu cầu chữ ký kết nối. Lưu ý: đây không phải API chính thức của TikTok và app không tự đăng bình luận chữ dưới tên tài khoản.
+
 ## V2.1 thêm gì? (04/12/2026)
 - **Avatar AI khớp khẩu hình từ sản phẩm**: chọn sản phẩm → app tự viết kịch bản giới thiệu → đọc TTS → khớp khẩu hình bằng SadTalker cài trên máy (miễn phí, local); chưa cài SadTalker thì ghép ffmpeg thường.
 - **Lọc bình luận hàng loạt**: dán/nhập file bình luận → tự ẩn spam + từ cấm, xếp câu hỏi mua hàng lên đầu kèm gợi ý trả lời từ dữ liệu sản phẩm.

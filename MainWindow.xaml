@@ -316,6 +316,29 @@
                     </Grid>
                 </Grid>
             </TabItem>
+            <TabItem Header="Live Comment (V2)">
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Đọc bình luận trực tiếp trên livestream" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="Kênh TikTok đang live (unique_id, ví dụ @tencuaban)"/><TextBox x:Name="LiveUsernameBox"/>
+                        <TextBlock Text="Euler Stream API key (ký kết nối webcast — miễn phí tại eulerstream.com, để trống nếu chưa cần)"/>
+                        <PasswordBox x:Name="LiveSignKeyBox"/>
+                        <TextBlock Text="Đường dẫn python.exe (để trống = tự tìm trong PATH — máy cần cài Python + thư viện TikTokLive: pip install TikTokLive)"/><TextBox x:Name="LivePythonBox"/>
+                        <CheckBox x:Name="LiveAutoSpeakBox" Content="Tự đọc câu trả lời bằng giọng TTS ngay trên live (kiểu host AI)" Margin="4,10,4,0"/>
+                        <WrapPanel Margin="0,8,0,0"><Button Content="Bắt đầu đọc bình luận live" Click="StartLiveComments_Click" Background="#DBEAFE"/><Button Content="Dừng" Click="StopLiveComments_Click"/></WrapPanel>
+                        <TextBlock x:Name="LiveStatusText" Text="Trạng thái: chưa chạy" Foreground="#64748B" TextWrapping="Wrap" Margin="4,10,4,0"/>
+                        <TextBlock Text="Cơ chế: app chạy script tools/live_comment_reader.py (thư viện TikTokLive) nghe luồng chat CÔNG KHAI của phòng live — chỉ đọc, không đăng nhập, không dùng cookie. Câu hỏi mua hàng được tự soạn trả lời từ dữ liệu sản phẩm và (nếu bật) đọc lên live bằng TTS; spam/từ cấm tự ẩn khỏi hàng đợi. App KHÔNG tự đăng bình luận dạng chữ dưới tên tài khoản — việc đó cần tự động hóa phiên đăng nhập, rủi ro khóa tài khoản." Foreground="#92400E" TextWrapping="Wrap" Margin="4,10,4,0"/>
+                    </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Bình luận live + trả lời tự sinh" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <ListBox x:Name="LiveFeedListBox" Height="430" Margin="4"/>
+                        <TextBlock Text="Chọn một dòng để xem gợi ý trả lời đầy đủ ở tab Bình luận &amp; Đơn hàng (các câu hỏi được lưu tự động khi lọc)." Foreground="#475569" TextWrapping="Wrap" Margin="4,6,4,0"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
             <TabItem Header="TikTok Shop (V2)">
                 <Grid Margin="16">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>

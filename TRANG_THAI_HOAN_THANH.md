@@ -180,6 +180,25 @@ Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLA
 test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
 lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
 
+## J. LÔ 04/12/2026 (TỐI, TIẾP) — V2.2.0: ĐỌC COMMENT + TRẢ LỜI TRỰC TIẾP TRÊN LIVE
+
+Chủ dự án nói rõ yêu cầu: đọc comment và tự sinh trả lời TRỰC TIẾP trên
+livestream. Đã làm (commit sau V2.1.0, build sạch 0/0):
+- `tools/live_comment_reader.py` (mới): sidecar Python dùng TikTokLive nghe
+  chat công khai của phòng live theo unique_id, in JSON lines; báo lỗi rõ ràng
+  khi thiếu thư viện/không kết nối được (đã test cú pháp + nhánh lỗi).
+- `Services/LiveCommentService.cs` (mới): quản lý tiến trình sidecar, sự kiện
+  CommentReceived/Status/Error.
+- Tab "Live Comment": nhập @kênh + Euler API key (lưu DPAPI) → bình luận về
+  theo thời gian thực → lọc spam/từ cấm tại chỗ → câu hỏi mua hàng tự sinh trả
+  lời từ dữ liệu SP + tự lưu; tùy chọn đọc câu trả lời bằng TTS theo hàng đợi
+  ngay trên live (`TtsService.SpeakLive`).
+- Giới hạn trung thực: cơ chế nghe chat công khai KHÔNG phải API chính thức
+  (TikTok không cấp), có thể gãy khi TikTok đổi; app không tự đăng bình luận
+  chữ dưới tên tài khoản (rủi ro khóa tài khoản). Chưa test với live thật —
+  cần Windows + Python + `pip install TikTokLive` + 1 phiên live đang phát;
+  khi đóng gói phải chép thư mục `tools` cạnh file .exe.
+
 ## I. LÔ 04/12/2026 (TỐI) — V2.1.0: AVATAR KHỚP KHẨU HÌNH + LỌC BÌNH LUẬN + TIKTOK SHOP API
 
 Chủ dự án yêu cầu làm 3 mục "chưa có" của V1 và xác nhận có tài khoản/API TikTok

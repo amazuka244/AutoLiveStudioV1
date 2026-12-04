@@ -36,6 +36,10 @@ public partial class MainWindow : Window
     private readonly LipSyncService _lipSync = new();
     private readonly CommentFilterService _commentFilter = new();
     private List<FilteredComment> _filteredComments = new();
+    private readonly LiveCommentService _liveComments = new();
+    private readonly ObservableCollection<string> _liveFeed = new();
+    private readonly Queue<string> _speechQueue = new();
+    private bool _speechLoopRunning;
     private long _editingOrderId;
     private long _selectedChatId;
     private ScriptDocument? _selectedScript;
@@ -60,6 +64,11 @@ public partial class MainWindow : Window
         OrderProductBox.ItemsSource = _products;
         AvatarProductBox.ItemsSource = _products;
         TikTokProductBox.ItemsSource = _products;
+        LiveFeedListBox.ItemsSource = _liveFeed;
+        _liveComments.CommentReceived += comment => Dispatcher.Invoke(() => OnLiveCommentReceived(comment));
+        _liveComments.StatusChanged += message => Dispatcher.Invoke(() => { LiveStatusText.Text = "Trạng thái: " + message; Log("Live comment: " + message); });
+        _liveComments.ErrorOccurred += message => Dispatcher.Invoke(() => { LiveStatusText.Text = "Trạng thái: LỖI — " + message; Log("Live comment lỗi: " + message); });
+        Closed += (_, _) => _liveComments.Dispose();
         foreach (string voice in _tts.GetInstalledVoiceNames()) TtsVoiceBox.Items.Add(voice);
         if (TtsVoiceBox.Items.Count > 0) TtsVoiceBox.SelectedIndex = 0;
 
@@ -91,6 +100,13 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(savedCategory)) TikTokCategoryBox.Text = savedCategory;
         string? savedWarehouse = _database.GetSetting("TikTok.WarehouseId");
         if (!string.IsNullOrWhiteSpace(savedWarehouse)) TikTokWarehouseBox.Text = savedWarehouse;
+
+        // Live comment reader settings (sign key decrypted in memory only).
+        string? savedLiveUser = _database.GetSetting("LiveComment.Username");
+        if (!string.IsNullOrWhiteSpace(savedLiveUser)) LiveUsernameBox.Text = savedLiveUser;
+        LiveSignKeyBox.Password = TikTokCredentialStore.UnprotectValue(_database.GetSetting("LiveComment.SignApiKey"));
+        string? savedLivePython = _database.GetSetting("LiveComment.Python");
+        if (!string.IsNullOrWhiteSpace(savedLivePython)) LivePythonBox.Text = savedLivePython;
 
         // TikTok Shop credentials: decrypted in memory only, never logged.
         var savedTikTok = TikTokCredentialStore.Load(_database);
@@ -811,6 +827,119 @@ public partial class MainWindow : Window
             Log("TikTok Shop đăng sản phẩm lỗi: " + ex.Message);
             MessageBox.Show(ex.Message, "Lỗi đăng sản phẩm", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    // ====== V2: LIVE COMMENTS (REAL-TIME FEED + AUTO REPLY) ======
+
+    private string ResolvePythonPath()
+    {
+        foreach (string candidate in new[] { LivePythonBox.Text.Trim(), LipSyncPythonBox.Text.Trim() })
+            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate)) return candidate;
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (pathEnv != null)
+        {
+            foreach (string dir in pathEnv.Split(Path.PathSeparator))
+            {
+                string exe = Path.Combine(dir.Trim(), "python.exe");
+                if (File.Exists(exe)) return exe;
+            }
+        }
+        return "";
+    }
+
+    private void StartLiveComments_Click(object sender, RoutedEventArgs e)
+    {
+        string username = LiveUsernameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(username)) { MessageBox.Show("Nhập unique_id kênh TikTok đang live (ví dụ @tencuaban)."); return; }
+        string? script = LiveCommentService.FindReaderScript();
+        if (script == null)
+        {
+            MessageBox.Show("Không tìm thấy tools/live_comment_reader.py. Khi đóng gói, chép thư mục 'tools' nằm cạnh file .exe của ứng dụng (hoặc chạy app từ thư mục mã nguồn).", "Thiếu script đọc live", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        string python = ResolvePythonPath();
+        if (string.IsNullOrWhiteSpace(python)) { MessageBox.Show("Không tìm thấy python.exe. Cài Python, chạy 'pip install TikTokLive', rồi điền đường dẫn python.exe nếu cần."); return; }
+
+        _database.SetSetting("LiveComment.Username", username);
+        _database.SetSetting("LiveComment.Python", LivePythonBox.Text.Trim());
+        _database.SetSetting("LiveComment.SignApiKey", TikTokCredentialStore.ProtectValue(LiveSignKeyBox.Password));
+        try
+        {
+            _liveComments.Start(python, script, username, LiveSignKeyBox.Password);
+            LiveStatusText.Text = "Trạng thái: đang kết nối tới phòng live của " + username + "...";
+            Log("Đã bắt đầu đọc bình luận live: " + username);
+        }
+        catch (Exception ex)
+        {
+            LiveStatusText.Text = "Trạng thái: lỗi khởi động — " + ex.Message;
+            MessageBox.Show(ex.Message, "Lỗi đọc bình luận live", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void StopLiveComments_Click(object sender, RoutedEventArgs e)
+    {
+        _liveComments.Stop();
+        LiveStatusText.Text = "Trạng thái: đã dừng.";
+        Log("Đã dừng đọc bình luận live.");
+    }
+
+    private void OnLiveCommentReceived(LiveComment comment)
+    {
+        var blockWords = BlockWordsBox.Text.Split('\n').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
+        var filtered = _commentFilter.Filter(new[] { (comment.Author, comment.Content) }, blockWords, _products.ToList());
+        var item = filtered.Count > 0 ? filtered[0] : new FilteredComment(comment.Author, comment.Content, CommentCategory.Normal, "", "");
+        string line = item.Category switch
+        {
+            CommentCategory.Question => $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}\n    → TRẢ LỜI: {item.SuggestedReply}",
+            CommentCategory.Spam or CommentCategory.Blocked => $"[{comment.ReceivedAt:HH:mm:ss}] (đã ẩn — {item.Reason}) {comment.Author}: {comment.Content}",
+            _ => $"[{comment.ReceivedAt:HH:mm:ss}] {comment.Author}: {comment.Content}"
+        };
+        _liveFeed.Insert(0, line);
+        while (_liveFeed.Count > 200) _liveFeed.RemoveAt(_liveFeed.Count - 1);
+
+        if (item.Category == CommentCategory.Question)
+        {
+            _database.SaveChatMessage(new ChatMessage { Author = comment.Author, Content = comment.Content, SuggestedReply = item.SuggestedReply });
+            RefreshChatMessages();
+            if (LiveAutoSpeakBox.IsChecked == true && !string.IsNullOrWhiteSpace(item.SuggestedReply))
+            {
+                string spoken = item.SuggestedReply.Length > 280 ? item.SuggestedReply[..280] : item.SuggestedReply;
+                EnqueueSpeech($"Trả lời bạn {comment.Author}: {spoken}");
+            }
+        }
+    }
+
+    private void EnqueueSpeech(string text)
+    {
+        lock (_speechQueue)
+        {
+            _speechQueue.Enqueue(text);
+            if (_speechLoopRunning) return;
+            _speechLoopRunning = true;
+        }
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                string next;
+                lock (_speechQueue)
+                {
+                    if (_speechQueue.Count == 0) { _speechLoopRunning = false; return; }
+                    next = _speechQueue.Dequeue();
+                }
+                string voice = "";
+                int rate = 0, volume = 100;
+                Dispatcher.Invoke(() =>
+                {
+                    voice = TtsVoiceBox.SelectedItem as string ?? "";
+                    if (!int.TryParse(TtsRateBox.Text, out rate)) rate = 0;
+                    if (!int.TryParse(TtsVolumeBox.Text, out volume)) volume = 100;
+                });
+                _tts.SpeakLive(next, voice, rate, volume);
+                // Rough pacing: Vietnamese TTS speaks ~14 chars/second.
+                await Task.Delay(Math.Max(2500, next.Length * 75));
+            }
+        });
     }
 
     // ====== V2: CHAT + ORDERS ======

@@ -1,5 +1,29 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.2.0 (bản code, chờ kiểm thử vận hành trên Windows)
+Theo yêu cầu của chủ dự án: "Đọc comment tự sinh trả lời TRỰC TIẾP trên livestream".
+- **Tab "Live Comment":** đọc bình luận TikTok LIVE theo thời gian thực bằng
+  script đi kèm `tools/live_comment_reader.py` (thư viện TikTokLive, nghe luồng
+  chat công khai của phòng live — cơ chế các tool đọc chat cho streamer vẫn
+  dùng; chỉ đọc, không đăng nhập, không cookie). App quản lý tiến trình script,
+  nhận từng bình luận qua JSON lines (`LiveCommentService`).
+- Mỗi bình luận về tới app được **lọc ngay** (spam/từ cấm → ẩn khỏi hàng đợi)
+  và **tự sinh câu trả lời** từ dữ liệu sản phẩm nếu là câu hỏi mua hàng; câu
+  hỏi được tự lưu vào danh sách bình luận. Nếu bật "Tự đọc câu trả lời", app
+  **đọc câu trả lời lên live bằng TTS theo hàng đợi** (kiểu host AI trả lời
+  trực tiếp trên sóng) — dùng `TtsService.SpeakLive` mới.
+- Euler Stream API key (ký kết nối webcast, miễn phí) nhập trong tab, lưu mã
+  hóa DPAPI như thông tin TikTok Shop.
+- **Giới hạn nói thẳng:** đây KHÔNG phải API chính thức của TikTok (TikTok
+  không cấp API comment live cho tài khoản thường) — TikTok đổi cơ chế là có
+  thể gãy, cần cập nhật thư viện. App KHÔNG tự đăng bình luận chữ dưới tên tài
+  khoản (cần tự động hóa phiên đăng nhập — rủi ro khóa tài khoản); "trả lời
+  trực tiếp" ở đây là trả lời bằng GIỌNG ĐỌC trên live + hiển thị để người
+  vận hành gửi nếu muốn.
+- Build Release: **0 Warning, 0 Error**; script Python đã kiểm tra cú pháp và
+  hành vi báo lỗi khi thiếu thư viện. Chưa kiểm thử với phòng live thật (cần
+  Windows + Python + TikTokLive + một phiên live đang phát).
+
 ## 04/12/2026 — V2.1.0 (bản code, chờ kiểm thử vận hành trên Windows)
 Theo yêu cầu của chủ dự án ngày 04/12/2026 — làm nốt 3 mục "chưa có" của V1:
 - **Avatar AI khớp khẩu hình từ sản phẩm:** chọn sản phẩm → app TỰ VIẾT kịch bản

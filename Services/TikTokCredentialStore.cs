@@ -39,6 +39,12 @@ public static class TikTokCredentialStore
         foreach (string key in Keys) database.SetSetting(Prefix + key, "");
     }
 
+    /// <summary>DPAPI-protect any single secret value (e.g. the Euler Stream sign key).</summary>
+    public static string ProtectValue(string value) => Protect(value);
+
+    /// <summary>Unprotect a value stored with <see cref="ProtectValue"/>.</summary>
+    public static string UnprotectValue(string? stored) => Unprotect(stored);
+
     private static string Protect(string value)
     {
         if (string.IsNullOrEmpty(value)) return "";

@@ -30,6 +30,26 @@ public sealed class TtsService
     }
 
     /// <summary>
+    /// Speak text immediately through the default audio output (used for
+    /// live replies on stream). Fire-and-forget async synthesis; callers
+    /// serialize calls themselves when they need a queue.
+    /// </summary>
+    public void SpeakLive(string text, string? voiceName, int rate, int volume)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var synth = new SpeechSynthesizer();
+        if (!string.IsNullOrWhiteSpace(voiceName))
+        {
+            try { synth.SelectVoice(voiceName); } catch (Exception) { /* Default voice. */ }
+        }
+        synth.Rate = Math.Clamp(rate, -10, 10);
+        synth.Volume = Math.Clamp(volume, 0, 100);
+        synth.SetOutputToDefaultAudioDevice();
+        synth.SpeakCompleted += (_, _) => synth.Dispose();
+        synth.SpeakAsync(text);
+    }
+
+    /// <summary>
     /// Synthesize <paramref name="text"/> to a WAV file. Blocking — callers
     /// must run this on a background thread.
     /// </summary>
