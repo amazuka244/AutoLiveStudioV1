@@ -1,5 +1,10 @@
 # Auto Live Studio V2
 
+## V2.1 thêm gì? (04/12/2026)
+- **Avatar AI khớp khẩu hình từ sản phẩm**: chọn sản phẩm → app tự viết kịch bản giới thiệu → đọc TTS → khớp khẩu hình bằng SadTalker cài trên máy (miễn phí, local); chưa cài SadTalker thì ghép ffmpeg thường.
+- **Lọc bình luận hàng loạt**: dán/nhập file bình luận → tự ẩn spam + từ cấm, xếp câu hỏi mua hàng lên đầu kèm gợi ý trả lời từ dữ liệu sản phẩm.
+- **TikTok Shop API chính thức**: tab TikTok Shop — kiểm tra kết nối, làm mới token, lấy đơn hàng về app (chống trùng), đăng sản phẩm lên shop (tải ảnh + tạo sản phẩm). Thông tin API được mã hóa DPAPI trên máy; app tự ký HMAC-SHA256 từng request theo đặc tả TikTok.
+
 ## V2 thêm gì so với V1?
 - **Tạo giọng đọc (TTS)** từ kịch bản bằng giọng nói có sẵn trong Windows — miễn phí, offline, không cần API key (cài voice tiếng Việt trong Windows Settings > Speech để đọc tiếng Việt). File WAV tự vào thư viện media.
 - **Ghép video avatar**: hình/video nền + file giọng đọc → MP4 hoàn chỉnh bằng ffmpeg, dùng ngay trong playlist/OBS.
@@ -20,10 +25,9 @@
 - Ghi log tại `%LOCALAPPDATA%\AutoLiveStudio\Logs` và trong bảng SystemLogs; cấu hình OBS (trừ mật khẩu) được lưu trong bảng AppSettings.
 - Đóng gói: chạy `scripts\build-release.ps1` trên Windows để build Release + publish; kế hoạch kiểm thử đầy đủ ở `docs\TEST_PLAN.md`.
 
-## Chưa có trong V1
-- Chưa tự sinh avatar AI, chưa tự tạo giọng nói TTS.
-- Chưa tự đọc/trả lời bình luận TikTok.
-- Chưa tự đăng sản phẩm hoặc lấy đơn hàng.
+## Chưa có / giới hạn hiện tại
+- Đã có ở V2/V2.1: giọng nói TTS, avatar khớp khẩu hình (SadTalker local), lọc + gợi ý trả lời bình luận, đăng sản phẩm + lấy đơn qua TikTok Shop API chính thức.
+- Chưa tự ĐỌC bình luận trực tiếp từ live TikTok và chưa tự GỬI trả lời lên TikTok: TikTok không cấp API bình luận live chính thức cho tài khoản thường; app chỉ lọc/gợi ý để người vận hành trả lời (không scraping).
 - Chưa tự cấp quyền RTMP/Stream Key cho TikTok. Những quyền này phải do TikTok cấp cho tài khoản.
 
 ## Yêu cầu

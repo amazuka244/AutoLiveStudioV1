@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS AIJobs(
         EnsureColumn(connection, "MediaItems", "DurationSeconds", "REAL");
         EnsureColumn(connection, "MediaItems", "FileSizeBytes", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "MediaItems", "CreatedAt", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "Orders", "ExternalRef", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn(connection, "Scripts", "ProductId", "INTEGER");
         EnsureColumn(connection, "Scripts", "Status", "TEXT NOT NULL DEFAULT 'Draft'");
         EnsureColumn(connection, "Scripts", "UpdatedAt", "TEXT NOT NULL DEFAULT ''");
@@ -733,7 +734,7 @@ CREATE TABLE IF NOT EXISTS AIJobs(
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id,CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt FROM Orders ORDER BY Id DESC";
+        command.CommandText = "SELECT Id,CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt,ExternalRef FROM Orders ORDER BY Id DESC";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -747,10 +748,18 @@ CREATE TABLE IF NOT EXISTS AIJobs(
                 TotalAmount = Convert.ToDecimal(reader.GetDouble(5)),
                 Status = reader.GetString(6),
                 Note = reader.GetString(7),
-                CreatedAt = DateTime.TryParse(reader.GetString(8), out var c) ? c : DateTime.MinValue
+                CreatedAt = DateTime.TryParse(reader.GetString(8), out var c) ? c : DateTime.MinValue,
+                ExternalRef = reader.IsDBNull(9) ? "" : reader.GetString(9)
             });
         }
         return result;
+    }
+
+    /// <summary>Find an imported order by its external reference (dedupe for TikTok Shop imports).</summary>
+    public Order? GetOrderByExternalRef(string externalRef)
+    {
+        if (string.IsNullOrWhiteSpace(externalRef)) return null;
+        return GetOrders().FirstOrDefault(o => string.Equals(o.ExternalRef, externalRef, StringComparison.OrdinalIgnoreCase));
     }
 
     public long SaveOrder(Order order)
@@ -760,14 +769,15 @@ CREATE TABLE IF NOT EXISTS AIJobs(
         using var command = connection.CreateCommand();
         if (order.Id == 0)
         {
-            command.CommandText = "INSERT INTO Orders(CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt) VALUES($customer,$productId,$productName,$qty,$total,$status,$note,$created)";
+            command.CommandText = "INSERT INTO Orders(CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt,ExternalRef) VALUES($customer,$productId,$productName,$qty,$total,$status,$note,$created,$ref)";
             command.Parameters.AddWithValue("$created", Now());
         }
         else
         {
-            command.CommandText = "UPDATE Orders SET CustomerName=$customer,ProductId=$productId,ProductName=$productName,Quantity=$qty,TotalAmount=$total,Status=$status,Note=$note WHERE Id=$id";
+            command.CommandText = "UPDATE Orders SET CustomerName=$customer,ProductId=$productId,ProductName=$productName,Quantity=$qty,TotalAmount=$total,Status=$status,Note=$note,ExternalRef=$ref WHERE Id=$id";
             command.Parameters.AddWithValue("$id", order.Id);
         }
+        command.Parameters.AddWithValue("$ref", order.ExternalRef ?? "");
         command.Parameters.AddWithValue("$customer", order.CustomerName);
         command.Parameters.AddWithValue("$productId", (object?)order.ProductId ?? DBNull.Value);
         command.Parameters.AddWithValue("$productName", order.ProductName);

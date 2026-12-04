@@ -33,6 +33,9 @@ public partial class MainWindow : Window
     private readonly TtsService _tts = new();
     private readonly VideoComposeService _compose = new();
     private readonly CommentAssistantService _commentAssistant = new();
+    private readonly LipSyncService _lipSync = new();
+    private readonly CommentFilterService _commentFilter = new();
+    private List<FilteredComment> _filteredComments = new();
     private long _editingOrderId;
     private long _selectedChatId;
     private ScriptDocument? _selectedScript;
@@ -55,6 +58,8 @@ public partial class MainWindow : Window
         ComposeVisualBox.ItemsSource = _mediaItems;
         ComposeAudioBox.ItemsSource = _mediaItems;
         OrderProductBox.ItemsSource = _products;
+        AvatarProductBox.ItemsSource = _products;
+        TikTokProductBox.ItemsSource = _products;
         foreach (string voice in _tts.GetInstalledVoiceNames()) TtsVoiceBox.Items.Add(voice);
         if (TtsVoiceBox.Items.Count > 0) TtsVoiceBox.SelectedIndex = 0;
 
@@ -74,6 +79,26 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(savedFfmpeg)) FfmpegPathBox.Text = savedFfmpeg;
         AutoReconnectBox.IsChecked = _database.GetSetting("AutoReconnect") == "1";
         DbPathText.Text = _database.DbPath;
+
+        // Avatar lip-sync tool paths + comment block list (non-secret settings).
+        string? savedLipDir = _database.GetSetting("LipSync.ToolDir");
+        if (!string.IsNullOrWhiteSpace(savedLipDir)) LipSyncToolDirBox.Text = savedLipDir;
+        string? savedLipPython = _database.GetSetting("LipSync.Python");
+        if (!string.IsNullOrWhiteSpace(savedLipPython)) LipSyncPythonBox.Text = savedLipPython;
+        string? savedBlockWords = _database.GetSetting("CommentBlockWords");
+        if (!string.IsNullOrWhiteSpace(savedBlockWords)) BlockWordsBox.Text = savedBlockWords;
+        string? savedCategory = _database.GetSetting("TikTok.CategoryId");
+        if (!string.IsNullOrWhiteSpace(savedCategory)) TikTokCategoryBox.Text = savedCategory;
+        string? savedWarehouse = _database.GetSetting("TikTok.WarehouseId");
+        if (!string.IsNullOrWhiteSpace(savedWarehouse)) TikTokWarehouseBox.Text = savedWarehouse;
+
+        // TikTok Shop credentials: decrypted in memory only, never logged.
+        var savedTikTok = TikTokCredentialStore.Load(_database);
+        TikTokAppKeyBox.Text = savedTikTok.AppKey;
+        TikTokAppSecretBox.Password = savedTikTok.AppSecret;
+        TikTokAccessTokenBox.Password = savedTikTok.AccessToken;
+        TikTokRefreshTokenBox.Password = savedTikTok.RefreshToken;
+        TikTokShopCipherBox.Text = savedTikTok.ShopCipher;
 
         // Initialize PlaylistService
         _playlistService = new PlaylistService(_database, _obs);
@@ -499,6 +524,293 @@ public partial class MainWindow : Window
             MessageBox.Show(ex.Message, "Lỗi ghép video", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         RefreshAiJobs();
+    }
+
+    // ====== V2: AVATAR PIPELINE (PRODUCT -> SCRIPT -> TTS -> LIP-SYNC) ======
+
+    private void AvatarPortraitBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Ảnh|*.jpg;*.jpeg;*.png;*.webp;*.bmp|Tất cả|*.*" };
+        if (dialog.ShowDialog() == true) AvatarPortraitBox.Text = dialog.FileName;
+    }
+
+    private void LipSyncToolDirBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog();
+        if (dialog.ShowDialog() == true) LipSyncToolDirBox.Text = dialog.FolderName;
+    }
+
+    private ScriptDocument SaveGeneratedScript(Product product, GeneratedScript generated)
+    {
+        var script = new ScriptDocument
+        {
+            Title = generated.Title,
+            Body = generated.FullText,
+            ProductId = product.Id,
+            Status = ScriptStatus.Draft
+        };
+        _database.SaveScript(script);
+        int order = 0;
+        foreach (var segment in generated.Segments)
+            _database.SaveScriptSegment(new ScriptSegment { ScriptId = script.Id, Title = segment.Title, Body = segment.Body, SequenceOrder = order++ });
+        return script;
+    }
+
+    private void GenerateAvatarScript_Click(object sender, RoutedEventArgs e)
+    {
+        if (AvatarProductBox.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm trước."); return; }
+        var generated = ProductScriptService.Generate(product);
+        var script = SaveGeneratedScript(product, generated);
+        AvatarScriptPreviewBox.Text = generated.FullText;
+        RefreshScripts();
+        Log($"Đã sinh kịch bản từ sản phẩm '{product.Name}' (kịch bản #{script.Id}).");
+        MessageBox.Show("Đã sinh kịch bản và lưu vào tab Kịch bản (trạng thái Nháp). Xem nội dung ở ô bên trên.");
+    }
+
+    private async void CreateAvatarVideo_Click(object sender, RoutedEventArgs e)
+    {
+        if (AvatarProductBox.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm trước."); return; }
+        string portrait = AvatarPortraitBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(portrait)) portrait = product.ImagePath?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(portrait) || !File.Exists(portrait)) { MessageBox.Show("Chưa có ảnh chân dung avatar (chọn ảnh hoặc đặt ảnh cho sản phẩm)."); return; }
+        if (!int.TryParse(TtsRateBox.Text, out int rate)) rate = 0;
+        if (!int.TryParse(TtsVolumeBox.Text, out int volume)) volume = 100;
+
+        _database.SetSetting("LipSync.ToolDir", LipSyncToolDirBox.Text.Trim());
+        _database.SetSetting("LipSync.Python", LipSyncPythonBox.Text.Trim());
+
+        var generated = ProductScriptService.Generate(product);
+        AvatarScriptPreviewBox.Text = generated.FullText;
+        string voice = TtsVoiceBox.SelectedItem as string ?? "";
+        string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+        string wav = Path.Combine(AppDataFolder("Audio"), $"Avatar_{product.Id}_{stamp}.wav");
+        string videoOut = Path.Combine(AppDataFolder("Videos"), $"Avatar_{product.Id}_{stamp}.mp4");
+        long jobId = _database.CreateAiJob("AvatarLipSync", product.Name);
+        RefreshAiJobs();
+        Log("Đang tạo video avatar khớp khẩu hình cho: " + product.Name);
+        try
+        {
+            await Task.Run(() => _tts.SynthesizeToWaveFile(generated.FullText, wav, voice, rate, volume));
+            _database.AddMedia(new MediaItem { Title = "Giọng đọc avatar — " + product.Name, FilePath = wav, MediaType = "audio" });
+
+            string output;
+            if (_lipSync.IsConfigured(LipSyncToolDirBox.Text.Trim(), LipSyncPythonBox.Text.Trim(), out string python))
+            {
+                Log("Đang chạy SadTalker khớp khẩu hình (có thể mất vài phút)...");
+                output = await Task.Run(() => _lipSync.Generate(LipSyncToolDirBox.Text.Trim(), python, portrait, wav, AppDataFolder("Videos")));
+                Log("SadTalker xong: " + output);
+            }
+            else
+            {
+                string? ffmpeg = _compose.ResolveFfmpegPath(FfmpegPathBox.Text.Trim());
+                if (ffmpeg == null) throw new InvalidOperationException("Chưa cấu hình SadTalker và cũng không tìm thấy ffmpeg. Cài SadTalker (khớp khẩu hình) hoặc ffmpeg (ghép thường) rồi thử lại.");
+                Log("Chưa có SadTalker — ghép video thường bằng ffmpeg (không khớp môi).");
+                await Task.Run(() => _compose.Compose(ffmpeg, portrait, wav, videoOut));
+                output = videoOut;
+            }
+            _database.CompleteAiJob(jobId, output);
+            _database.AddMedia(new MediaItem { Title = "Avatar — " + product.Name, FilePath = output, MediaType = "video" });
+            RefreshMedia();
+            MessageBox.Show("Đã tạo video avatar và thêm vào Thư viện media:\n" + output);
+        }
+        catch (Exception ex)
+        {
+            _database.FailAiJob(jobId, ex.Message);
+            Log("Tạo video avatar lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi tạo video avatar", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshAiJobs();
+    }
+
+    // ====== V2: COMMENT FILTER ======
+
+    private void ImportCommentsFile_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "File text|*.txt|Tất cả|*.*" };
+        if (dialog.ShowDialog() == true)
+        {
+            FilterInputBox.Text = File.ReadAllText(dialog.FileName);
+            Log("Đã nhập danh sách bình luận từ file: " + dialog.FileName);
+        }
+    }
+
+    private void FilterComments_Click(object sender, RoutedEventArgs e)
+    {
+        var parsed = CommentFilterService.ParseLines(FilterInputBox.Text);
+        if (parsed.Count == 0) { MessageBox.Show("Chưa có bình luận nào để lọc (mỗi dòng một bình luận)."); return; }
+        _database.SetSetting("CommentBlockWords", BlockWordsBox.Text);
+        var blockWords = BlockWordsBox.Text.Split('\n').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
+        _filteredComments = _commentFilter.Filter(parsed, blockWords, _products.ToList());
+        FilterResultsListBox.ItemsSource = _filteredComments;
+        FilterDetailBox.Clear();
+        int questions = _filteredComments.Count(c => c.Category == CommentCategory.Question);
+        int hidden = _filteredComments.Count(c => c.Category is CommentCategory.Spam or CommentCategory.Blocked);
+        Log($"Đã lọc {_filteredComments.Count} bình luận: {questions} câu hỏi ưu tiên, {hidden} spam/từ cấm cần ẩn.");
+    }
+
+    private void FilterResultsListBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (FilterResultsListBox.SelectedItem is not FilteredComment item) { FilterDetailBox.Clear(); return; }
+        FilterDetailBox.Text = $"{item.Author}: {item.Content}\nPhân loại: {item.CategoryDisplay}{(string.IsNullOrEmpty(item.Reason) ? "" : " — " + item.Reason)}\nGợi ý trả lời: {(string.IsNullOrEmpty(item.SuggestedReply) ? "(không — bình luận bị ẩn)" : item.SuggestedReply)}";
+    }
+
+    private void SaveFilteredQuestions_Click(object sender, RoutedEventArgs e)
+    {
+        var questions = _filteredComments.Where(c => c.Category == CommentCategory.Question).ToList();
+        if (questions.Count == 0) { MessageBox.Show("Chưa có kết quả lọc hoặc không có câu hỏi nào. Bấm 'Lọc + gợi ý trả lời' trước."); return; }
+        foreach (var q in questions)
+            _database.SaveChatMessage(new ChatMessage { Author = q.Author, Content = q.Content, SuggestedReply = q.SuggestedReply });
+        RefreshChatMessages();
+        Log($"Đã lưu {questions.Count} câu hỏi vào danh sách bình luận để trả lời dần.");
+        MessageBox.Show($"Đã lưu {questions.Count} câu hỏi vào mục 'Bình luận đã lưu'.");
+    }
+
+    // ====== V2: TIKTOK SHOP ======
+
+    private TikTokShopConfig ReadTikTokConfigFromUi() => new()
+    {
+        AppKey = TikTokAppKeyBox.Text.Trim(),
+        AppSecret = TikTokAppSecretBox.Password,
+        AccessToken = TikTokAccessTokenBox.Password,
+        RefreshToken = TikTokRefreshTokenBox.Password,
+        ShopCipher = TikTokShopCipherBox.Text.Trim()
+    };
+
+    private void SaveTikTokCredentials_Click(object sender, RoutedEventArgs e)
+    {
+        TikTokCredentialStore.Save(_database, ReadTikTokConfigFromUi());
+        _database.SetSetting("TikTok.CategoryId", TikTokCategoryBox.Text.Trim());
+        _database.SetSetting("TikTok.WarehouseId", TikTokWarehouseBox.Text.Trim());
+        TikTokStatusText.Text = "Trạng thái: đã lưu thông tin (mã hóa DPAPI).";
+        Log("Đã lưu thông tin TikTok Shop (đã mã hóa).");
+    }
+
+    private void ClearTikTokCredentials_Click(object sender, RoutedEventArgs e)
+    {
+        TikTokCredentialStore.Clear(_database);
+        TikTokAppKeyBox.Clear(); TikTokAppSecretBox.Clear(); TikTokAccessTokenBox.Clear(); TikTokRefreshTokenBox.Clear(); TikTokShopCipherBox.Clear();
+        TikTokStatusText.Text = "Trạng thái: đã xóa thông tin đã lưu.";
+        Log("Đã xóa thông tin TikTok Shop đã lưu.");
+    }
+
+    private async void TestTikTokConnection_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadTikTokConfigFromUi();
+        if (string.IsNullOrWhiteSpace(config.AppKey) || string.IsNullOrWhiteSpace(config.AppSecret) || string.IsNullOrWhiteSpace(config.AccessToken))
+        { MessageBox.Show("Cần App Key, App Secret và Access Token để kiểm tra kết nối."); return; }
+        TikTokStatusText.Text = "Trạng thái: đang kiểm tra...";
+        try
+        {
+            var shops = await new TikTokShopClient(config).GetAuthorizedShopsAsync();
+            if (shops.Count == 0) { TikTokStatusText.Text = "Trạng thái: kết nối OK nhưng chưa có shop nào ủy quyền cho app."; return; }
+            var first = shops[0];
+            TikTokStatusText.Text = $"Trạng thái: KẾT NỐI OK — {shops.Count} shop. Shop đầu: {first.Name} ({first.Region}).";
+            if (string.IsNullOrWhiteSpace(TikTokShopCipherBox.Text)) TikTokShopCipherBox.Text = first.Cipher;
+            Log($"TikTok Shop: kết nối OK, {shops.Count} shop ủy quyền.");
+        }
+        catch (Exception ex)
+        {
+            TikTokStatusText.Text = "Trạng thái: lỗi — " + ex.Message;
+            Log("TikTok Shop kiểm tra lỗi: " + ex.Message);
+        }
+    }
+
+    private async void RefreshTikTokToken_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadTikTokConfigFromUi();
+        if (string.IsNullOrWhiteSpace(config.RefreshToken)) { MessageBox.Show("Chưa có Refresh Token."); return; }
+        try
+        {
+            var (access, refresh) = await new TikTokShopClient(config).RefreshAccessTokenAsync();
+            TikTokAccessTokenBox.Password = access;
+            TikTokRefreshTokenBox.Password = refresh;
+            TikTokCredentialStore.Save(_database, ReadTikTokConfigFromUi());
+            TikTokStatusText.Text = "Trạng thái: đã làm mới Access Token và lưu lại (mã hóa).";
+            Log("TikTok Shop: đã làm mới Access Token.");
+        }
+        catch (Exception ex)
+        {
+            TikTokStatusText.Text = "Trạng thái: làm mới token lỗi — " + ex.Message;
+            Log("TikTok Shop làm mới token lỗi: " + ex.Message);
+        }
+    }
+
+    private static string MapTikTokOrderStatus(string status) => status switch
+    {
+        "UNPAID" => OrderStatus.New,
+        "ON_HOLD" or "AWAITING_SHIPMENT" or "PARTIALLY_SHIPPING" => OrderStatus.Confirmed,
+        "AWAITING_COLLECTION" or "IN_TRANSIT" => OrderStatus.Shipped,
+        "DELIVERED" or "COMPLETED" => OrderStatus.Done,
+        "CANCELLED" => OrderStatus.Cancelled,
+        _ => OrderStatus.New
+    };
+
+    private async void ImportTikTokOrders_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadTikTokConfigFromUi();
+        if (!config.IsComplete) { MessageBox.Show("Thông tin TikTok Shop chưa đủ (App Key, App Secret, Access Token, Shop Cipher). Lưu thông tin trước."); return; }
+        TikTokStatusText.Text = "Trạng thái: đang lấy đơn...";
+        try
+        {
+            var orders = await new TikTokShopClient(config).SearchOrdersAsync(20);
+            int added = 0, updated = 0;
+            foreach (var remote in orders)
+            {
+                string externalRef = "TT-" + remote.Id;
+                var existing = _database.GetOrderByExternalRef(externalRef);
+                var order = new Order
+                {
+                    Id = existing?.Id ?? 0,
+                    CustomerName = remote.CustomerName,
+                    ProductName = remote.ProductName,
+                    Quantity = remote.Quantity,
+                    TotalAmount = remote.TotalAmount,
+                    Status = MapTikTokOrderStatus(remote.Status),
+                    Note = "TikTok Shop — trạng thái gốc: " + remote.Status,
+                    ExternalRef = externalRef
+                };
+                _database.SaveOrder(order);
+                if (existing == null) added++; else updated++;
+            }
+            RefreshOrders();
+            TikTokStatusText.Text = $"Trạng thái: đã lấy {orders.Count} đơn ({added} đơn mới, {updated} cập nhật). Xem ở tab Bình luận & Đơn hàng.";
+            Log($"TikTok Shop: lấy {orders.Count} đơn ({added} mới, {updated} cập nhật).");
+        }
+        catch (Exception ex)
+        {
+            TikTokStatusText.Text = "Trạng thái: lấy đơn lỗi — " + ex.Message;
+            Log("TikTok Shop lấy đơn lỗi: " + ex.Message);
+        }
+    }
+
+    private async void PostTikTokProduct_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadTikTokConfigFromUi();
+        if (!config.IsComplete) { MessageBox.Show("Thông tin TikTok Shop chưa đủ. Lưu thông tin trước."); return; }
+        if (TikTokProductBox.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm để đăng."); return; }
+        if (string.IsNullOrWhiteSpace(TikTokCategoryBox.Text) || string.IsNullOrWhiteSpace(TikTokWarehouseBox.Text))
+        { MessageBox.Show("Cần Category ID và Warehouse ID của shop."); return; }
+        if (string.IsNullOrWhiteSpace(product.ImagePath) || !File.Exists(product.ImagePath))
+        { MessageBox.Show("Sản phẩm chưa có ảnh (ImagePath) — TikTok bắt buộc có ảnh chính."); return; }
+        if (!int.TryParse(TikTokStockBox.Text, out int stock) || stock < 0) { MessageBox.Show("Tồn kho phải là số >= 0."); return; }
+        TikTokStatusText.Text = "Trạng thái: đang đăng sản phẩm...";
+        try
+        {
+            var client = new TikTokShopClient(config);
+            string imageUri = await client.UploadImageAsync(product.ImagePath);
+            string description = string.IsNullOrWhiteSpace(product.Description) ? product.Name : product.Description;
+            string productId = await client.CreateProductAsync(product.Name, description, TikTokCategoryBox.Text.Trim(),
+                new List<string> { imageUri }, product.EffectivePrice, stock, TikTokWarehouseBox.Text.Trim());
+            TikTokStatusText.Text = $"Trạng thái: ĐÃ ĐĂNG sản phẩm '{product.Name}' — TikTok product_id: {productId}";
+            Log($"TikTok Shop: đã đăng sản phẩm {product.Name} (id {productId}).");
+            MessageBox.Show("Đã đăng sản phẩm lên TikTok Shop.\nProduct ID: " + productId);
+        }
+        catch (Exception ex)
+        {
+            TikTokStatusText.Text = "Trạng thái: đăng sản phẩm lỗi — " + ex.Message;
+            Log("TikTok Shop đăng sản phẩm lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi đăng sản phẩm", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     // ====== V2: CHAT + ORDERS ======

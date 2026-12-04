@@ -249,6 +249,20 @@
                         <TextBlock Text="Tên video đầu ra (không cần .mp4)"/><TextBox x:Name="ComposeNameBox" Text="AvatarVideo"/>
                         <Button Content="Ghép video bằng ffmpeg" Click="ComposeVideo_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
                         <TextBlock Text="Cần ffmpeg trong PATH hoặc đặt đường dẫn ở tab Cấu hình. Video ghép xong tự vào Thư viện media và dùng được trong Danh sách phát/OBS như video thường." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock Text="Avatar AI khớp khẩu hình từ sản phẩm" FontSize="20" FontWeight="Bold" Margin="4,22,4,12"/>
+                        <TextBlock Text="Sản phẩm"/>
+                        <ComboBox x:Name="AvatarProductBox" Margin="4" Height="32" DisplayMemberPath="Name"/>
+                        <TextBlock Text="Ảnh chân dung avatar (để trống = dùng ảnh sản phẩm)"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="AvatarPortraitBox" Grid.Column="0"/><Button Grid.Column="1" Content="Chọn ảnh..." Click="AvatarPortraitBrowse_Click"/></Grid>
+                        <TextBlock Text="Thư mục SadTalker (công cụ khớp khẩu hình, cài riêng — để trống = chỉ ghép ffmpeg, không khớp môi)"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="LipSyncToolDirBox" Grid.Column="0"/><Button Grid.Column="1" Content="Chọn thư mục..." Click="LipSyncToolDirBrowse_Click"/></Grid>
+                        <TextBlock Text="Đường dẫn python.exe (để trống = tự tìm trong PATH)"/><TextBox x:Name="LipSyncPythonBox"/>
+                        <TextBlock Text="Kịch bản tự sinh từ sản phẩm"/>
+                        <TextBox x:Name="AvatarScriptPreviewBox" Height="110" AcceptsReturn="True" TextWrapping="Wrap" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/>
+                        <WrapPanel><Button Content="1) Sinh kịch bản từ sản phẩm" Click="GenerateAvatarScript_Click" Background="#DBEAFE"/><Button Content="2) Tạo video avatar (TTS + khớp khẩu hình)" Click="CreateAvatarVideo_Click" Background="#DBEAFE"/></WrapPanel>
+                        <TextBlock Text="Quy trình: chọn sản phẩm → app tự viết kịch bản giới thiệu từ dữ liệu sản phẩm (điểm nổi bật, giá, phân loại) → đọc bằng giọng TTS đã chọn ở trên → khớp khẩu hình bằng SadTalker trên máy (miễn phí, chạy local) hoặc ghép ffmpeg nếu chưa cài SadTalker. Video xong tự vào Thư viện media." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
                     </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Column="1">
@@ -271,6 +285,13 @@
                         <TextBlock Text="Bình luận đã lưu" FontWeight="SemiBold" Margin="4,12,4,4"/>
                         <ListBox x:Name="ChatListBox" Height="180" Margin="4" SelectionChanged="ChatListBox_SelectionChanged"/>
                         <TextBlock Text="Lưu ý: ứng dụng KHÔNG tự đọc bình luận TikTok (chỉ mở khi TikTok cấp API chính thức). Người vận hành dán bình luận vào, xem gợi ý rồi tự trả lời trên live." Foreground="#92400E" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock Text="Lọc bình luận hàng loạt" FontSize="20" FontWeight="Bold" Margin="4,22,4,12"/>
+                        <TextBlock Text="Danh sách bình luận (mỗi dòng một bình luận, dạng 'Tên: nội dung')"/><TextBox x:Name="FilterInputBox" Height="110" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                        <TextBlock Text="Từ cấm (mỗi dòng một từ/cụm từ — bình luận chứa từ này sẽ bị ẩn)"/><TextBox x:Name="BlockWordsBox" Height="54" AcceptsReturn="True" TextWrapping="Wrap"/>
+                        <WrapPanel><Button Content="Nhập từ file .txt" Click="ImportCommentsFile_Click"/><Button Content="Lọc + gợi ý trả lời" Click="FilterComments_Click" Background="#DBEAFE"/><Button Content="Lưu các câu hỏi vào danh sách" Click="SaveFilteredQuestions_Click"/></WrapPanel>
+                        <TextBlock Text="Kết quả lọc (câu hỏi mua hàng xếp đầu kèm gợi ý trả lời; spam/từ cấm xếp cuối để ẩn)"/>
+                        <ListBox x:Name="FilterResultsListBox" Height="220" Margin="4" SelectionChanged="FilterResultsListBox_SelectionChanged"/>
+                        <TextBox x:Name="FilterDetailBox" Height="80" AcceptsReturn="True" TextWrapping="Wrap" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/>
                     </StackPanel>
                     </ScrollViewer>
                     <Grid Grid.Column="1">
@@ -293,6 +314,39 @@
                             <DataGrid.Columns><DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="45"/><DataGridTextColumn Header="Khách" Binding="{Binding CustomerName}" Width="*"/><DataGridTextColumn Header="Sản phẩm" Binding="{Binding ProductName}" Width="*"/><DataGridTextColumn Header="SL" Binding="{Binding Quantity}" Width="40"/><DataGridTextColumn Header="Tổng" Binding="{Binding TotalAmount, StringFormat=N0}" Width="90"/><DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusDisplay}" Width="95"/></DataGrid.Columns>
                         </DataGrid>
                     </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="TikTok Shop (V2)">
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Kết nối TikTok Shop API chính thức" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="App Key (Partner Center)"/><TextBox x:Name="TikTokAppKeyBox"/>
+                        <TextBlock Text="App Secret"/><PasswordBox x:Name="TikTokAppSecretBox"/>
+                        <TextBlock Text="Access Token (hạn ~7 ngày)"/><PasswordBox x:Name="TikTokAccessTokenBox"/>
+                        <TextBlock Text="Refresh Token"/><PasswordBox x:Name="TikTokRefreshTokenBox"/>
+                        <TextBlock Text="Shop Cipher"/><TextBox x:Name="TikTokShopCipherBox"/>
+                        <WrapPanel><Button Content="Lưu thông tin (mã hóa)" Click="SaveTikTokCredentials_Click" Background="#DBEAFE"/><Button Content="Kiểm tra kết nối" Click="TestTikTokConnection_Click"/><Button Content="Làm mới Access Token" Click="RefreshTikTokToken_Click"/><Button Content="Xóa thông tin đã lưu" Click="ClearTikTokCredentials_Click"/></WrapPanel>
+                        <TextBlock Text="Thông tin được mã hóa bằng Windows DPAPI ngay trong máy này — app secret và token không lưu dạng chữ thường, không ghi vào nhật ký. Lấy các giá trị này ở TikTok Shop Partner Center (app của bạn) sau khi shop đã ủy quyền." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock x:Name="TikTokStatusText" Text="Trạng thái: chưa kiểm tra" Foreground="#64748B" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                    </StackPanel>
+                    </ScrollViewer>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Đơn hàng TikTok Shop" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <Button Content="Lấy đơn mới nhất về app (tối đa 20 đơn)" Click="ImportTikTokOrders_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Đơn lấy về xuất hiện ở tab Bình luận &amp; Đơn hàng; đơn trùng (cùng mã TikTok) sẽ cập nhật trạng thái thay vì tạo trùng." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock Text="Đăng sản phẩm lên TikTok Shop" FontSize="20" FontWeight="Bold" Margin="4,22,4,12"/>
+                        <TextBlock Text="Sản phẩm trong app"/>
+                        <ComboBox x:Name="TikTokProductBox" Margin="4" Height="32" DisplayMemberPath="Name"/>
+                        <TextBlock Text="Category ID (ID danh mục lá trên TikTok Shop)"/><TextBox x:Name="TikTokCategoryBox"/>
+                        <TextBlock Text="Warehouse ID (ID kho hàng)"/><TextBox x:Name="TikTokWarehouseBox"/>
+                        <TextBlock Text="Tồn kho đăng lên"/><TextBox x:Name="TikTokStockBox" Text="100"/>
+                        <Button Content="Đăng sản phẩm đã chọn" Click="PostTikTokProduct_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Đăng sản phẩm dùng ảnh sản phẩm (ImagePath) tải lên TikTok trước, giá lấy theo giá hiệu lực trong app, tiền tệ VND. Danh mục và kho phải đúng của shop — lấy trong Seller Center / Partner Center." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                    </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </TabItem>
             <TabItem Header="Cấu hình">

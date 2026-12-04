@@ -1,5 +1,40 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.1.0 (bản code, chờ kiểm thử vận hành trên Windows)
+Theo yêu cầu của chủ dự án ngày 04/12/2026 — làm nốt 3 mục "chưa có" của V1:
+- **Avatar AI khớp khẩu hình từ sản phẩm:** chọn sản phẩm → app TỰ VIẾT kịch bản
+  giới thiệu từ dữ liệu sản phẩm (điểm nổi bật theo thông tin người bán, giá kèm
+  ghi chú "giá tại thời điểm giới thiệu", phân loại, CTA) và lưu vào tab Kịch bản
+  → đọc bằng TTS → khớp khẩu hình bằng SadTalker cài local trên máy (miễn phí,
+  mã nguồn mở; app gọi inference.py như cách gọi ffmpeg). Chưa cài SadTalker thì
+  tự fallback ghép ffmpeg (không khớp môi) để vẫn có video. Ảnh chân dung: chọn
+  riêng hoặc dùng ảnh sản phẩm.
+- **Lọc bình luận + gợi ý trả lời hàng loạt:** dán/nhập file danh sách bình luận →
+  tự phân loại: spam (link/số điện thoại/từ khóa spam/lặp ký tự) và từ cấm (danh
+  sách người dùng tự đặt) bị xếp cuối để ẩn; câu hỏi mua hàng (giá/còn hàng/size/
+  ship/đặt hàng...) xếp đầu kèm gợi ý trả lời từ dữ liệu sản phẩm; lưu các câu hỏi
+  vào danh sách bình luận để trả lời dần. Vẫn đúng G11: KHÔNG scrape TikTok —
+  bình luận được đưa vào app bằng dán tay/file; TikTok chưa có API đọc comment
+  live chính thức cho tài khoản thường.
+- **TikTok Shop API chính thức (mở khóa phần Shop của G11):** tab "TikTok Shop" —
+  client Open API 202309 viết theo tài liệu chính thức của TikTok: ký
+  HMAC-SHA256 từng request (ký local trong app), access token ở header
+  x-tts-access-token, shop_cipher theo shop. Có: kiểm tra kết nối (Get Authorized
+  Shops), làm mới access token bằng refresh token, LẤY ĐƠN về app (chống trùng
+  bằng Orders.ExternalRef "TT-<id>", ánh xạ trạng thái TikTok → trạng thái app),
+  ĐĂNG SẢN PHẨM (tải ảnh lên trước rồi tạo sản phẩm, giá hiệu lực, VND, category
+  ID + warehouse ID do người dùng nhập). Thông tin API được MÃ HÓA bằng Windows
+  DPAPI (CurrentUser) khi lưu — không lưu chữ thường, không ghi log.
+  Lưu ý: tính năng Muse-side connector KHÔNG dùng được cho TikTok Shop vì API
+  này ký từng request (signed request) — việc ký phải làm trong app trên máy
+  người dùng, đúng kiến trúc đã triển khai.
+- Thêm cột Orders.ExternalRef (migration tại chỗ), gói NuGet
+  System.Security.Cryptography.ProtectedData 8.0.0. Version 2.1.0.
+- Build Release xác nhận: **0 Warning, 0 Error** (.NET SDK 8.0.428,
+  EnableWindowsTargeting); toàn bộ handler XAML khớp code-behind.
+- Chưa kiểm thử vận hành: cần Windows + SadTalker thật cho khớp khẩu hình, và
+  thông tin API TikTok Shop thật (app key/secret/token/shop cipher) để gọi thử.
+
 ## 04/12/2026 — V2.0.0 (bản code, chờ kiểm thử vận hành trên Windows)
 - **TTS (G10, engine đầu tiên):** tab "AI / TTS (V2)" — tạo giọng đọc WAV từ kịch bản
   (tóm tắt + mọi đoạn) bằng giọng nói có sẵn trong Windows (System.Speech): miễn phí,

@@ -13,6 +13,8 @@ public sealed class Order
     /// <summary>OrderStatus value: New / Confirmed / Shipped / Done / Cancelled.</summary>
     public string Status { get; set; } = OrderStatus.New;
     public string Note { get; set; } = "";
+    /// <summary>External reference for imported orders, e.g. "TT-&lt;id&gt;" for TikTok Shop. Empty for manual orders.</summary>
+    public string ExternalRef { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 
     public string StatusDisplay => Status switch

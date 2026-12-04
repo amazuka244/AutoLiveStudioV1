@@ -180,6 +180,30 @@ Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLA
 test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
 lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
 
+## I. LÔ 04/12/2026 (TỐI) — V2.1.0: AVATAR KHỚP KHẨU HÌNH + LỌC BÌNH LUẬN + TIKTOK SHOP API
+
+Chủ dự án yêu cầu làm 3 mục "chưa có" của V1 và xác nhận có tài khoản/API TikTok
+Shop chính thức. Đã làm ở mức code, build sạch 0 lỗi/0 warning trên bản sao
+(xem CHANGELOG mục V2.1.0). Tóm tắt:
+
+- Avatar: `ProductScriptService` tự sinh kịch bản từ sản phẩm; `LipSyncService`
+  chạy SadTalker local (inference.py) khớp khẩu hình với WAV của TTS; chưa cài
+  SadTalker thì fallback ffmpeg. UI ở tab "AI / TTS" (mục Avatar AI khớp khẩu hình).
+- Bình luận: `CommentFilterService` phân loại spam/từ cấm/câu hỏi ưu tiên + gợi ý
+  trả lời hàng loạt, nhập bằng dán hoặc file .txt. Đọc comment TRỰC TIẾP từ live
+  vẫn chưa có đường chính thức (TikTok không cấp API comment live cho tài khoản
+  thường) — không dùng scraping theo đúng G11.
+- TikTok Shop: `TikTokShopClient` (ký HMAC-SHA256 theo tài liệu TikTok, API
+  202309) + `TikTokCredentialStore` (mã hóa DPAPI) + tab "TikTok Shop": kiểm tra
+  kết nối, refresh token, lấy đơn (ExternalRef chống trùng), đăng sản phẩm
+  (upload ảnh → tạo SP). Muse-side connector không ký được từng request nên
+  việc ký nằm trong app — đã kiểm chứng scheme qua tài liệu/đặc tả công khai.
+
+Chưa kiểm thử vận hành: cần (1) Windows + cài SadTalker để chạy thử khớp khẩu
+hình; (2) nhập thông tin API TikTok Shop thật vào tab TikTok Shop rồi bấm Kiểm
+tra kết nối / Lấy đơn / Đăng sản phẩm thử với 1 sản phẩm ít rủi ro. Chưa tag
+v2.1.0, chờ kiểm thử + PM/QA ký như các bản trước.
+
 ## E. VIỆC JESSICA CẦN LÀM TRÊN WINDOWS ĐỂ CHỐT V1
 
 1. Mở `AutoLiveStudioV1.sln` bằng Visual Studio 2022 → Build Solution. Nếu còn lỗi, chụp
