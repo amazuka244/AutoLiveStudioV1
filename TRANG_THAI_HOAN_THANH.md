@@ -117,7 +117,15 @@ bằng Visual Studio** — cần xác nhận build trên Windows như mục E.
 ## G. LÔ CÒN LẠI G2-16/G6/G8/G9-07 BỔ SUNG NGÀY 04/12/2026 (Muse, theo yêu cầu của Richard)
 
 Kiểm tra tĩnh như các lô trước: XAML hợp lệ, 49/49 handler khớp code-behind, cân bằng
-ngoặc mọi file C#, UTF-8. Vẫn **chưa build thật** — cần Visual Studio trên Windows.
+ngoặc mọi file C#, UTF-8.
+
+**BUILD THẬT ĐÃ ĐẠT (04/12/2026, bổ sung sau lô này):** Muse đã cài .NET SDK 8.0.428
+trên máy Linux và build Release bản sao của repo với `EnableWindowsTargeting=true`.
+Lượt build đầu bắt được đúng 1 lỗi code thật trong chính lô G9-07: `PlaylistService.cs`
+dùng `File.Exists` nhưng thiếu `using System.IO;` (lỗi CS0103, sẽ fail cả trên Visual
+Studio Windows). Đã sửa 1 dòng đó; build lại: **Build succeeded, 0 Warning, 0 Error**
+(kể cả biên dịch XAML/WPF). Như vậy phần biên dịch của G1 coi như đã có bằng chứng;
+phần còn cần Windows chỉ là chạy thử giao diện/OBS và cài máy sạch.
 
 - **G9-07 Video dự phòng:** `PlaylistService.FallbackMediaPath` — khi một video trong
   playlist không nạp được (mất file/lỗi OBS), ứng dụng phát video dự phòng thay vì để
@@ -135,8 +143,8 @@ ngoặc mọi file C#, UTF-8. Vẫn **chưa build thật** — cần Visual Stud
   `CHANGELOG.md`.
 
 ### Những việc CHỈ làm được trên máy Windows / bởi người — không thể "làm nốt" từ xa
-1. Build thật bằng Visual Studio 2022 (máy Muse là Linux, không build/chạy được WPF)
-   và cài thử bản publish trên máy Windows sạch (G8-10).
+1. Cài thử bản publish trên máy Windows sạch (G8-10) và chạy ứng dụng thật — build
+   biên dịch đã đạt trên Linux (xem đầu mục G), nhưng chạy giao diện WPF/OBS phải là Windows.
 2. Chạy đủ test trong `docs/TEST_PLAN.md` với OBS thật và quay video demo (G7).
 3. PM/QA ký nghiệm thu các Gate và tag `v1.0.0` (G8-12) — theo quy ước 0.4 của Master
    Checklist, chỉ người nghiệm thu mới chuyển Gate sang PASSED.

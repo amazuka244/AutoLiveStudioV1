@@ -1,5 +1,11 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — Sửa lỗi build thật + xác nhận build sạch
+- Sửa `Services/PlaylistService.cs` thiếu `using System.IO;` (lỗi CS0103 do
+  `File.Exists` trong logic video dự phòng) — lỗi này do build thật bắt được.
+- Xác nhận: .NET SDK 8.0.428, `dotnet build -c Release -p:EnableWindowsTargeting=true`
+  → **Build succeeded, 0 Warning, 0 Error** (biên dịch cả XAML/WPF).
+
 ## Unreleased (sau 04/12/2026) — Lô G6/G8/G9-07 + tab Cấu hình
 - G9-07: video dự phòng khi media lỗi (cấu hình ở tab Cấu hình); playlist tự bỏ qua
   sau 3 lần kiểm tra playback lỗi liên tiếp.
