@@ -48,10 +48,19 @@ public partial class MainWindow : Window
         string? savedInput = _database.GetSetting("ObsInputName");
         if (!string.IsNullOrWhiteSpace(savedInput)) ObsInputNameBox.Text = savedInput;
 
+        // Sync the Settings tab with the same saved values (G2-16).
+        SettingsObsUrlBox.Text = ObsUrlBox.Text;
+        SettingsObsInputBox.Text = ObsInputNameBox.Text;
+        string? savedFallback = _database.GetSetting("FallbackMediaPath");
+        if (!string.IsNullOrWhiteSpace(savedFallback)) FallbackMediaBox.Text = savedFallback;
+        DbPathText.Text = _database.DbPath;
+
         // Initialize PlaylistService
         _playlistService = new PlaylistService(_database, _obs);
+        _playlistService.FallbackMediaPath = string.IsNullOrWhiteSpace(savedFallback) ? null : savedFallback;
         _playlistService.ItemChanged += OnPlaylistItemChanged;
         _playlistService.PlaylistError += OnPlaylistError;
+        StartStreamStatusMonitor();
 
         RefreshProducts();
         RefreshMedia();
@@ -385,6 +394,91 @@ public partial class MainWindow : Window
             MessageBox.Show("Đã khôi phục database.");
         }
         catch (Exception ex) { Log("Khôi phục lỗi: " + ex.Message); MessageBox.Show(ex.Message, "Lỗi khôi phục", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    // ====== SETTINGS TAB (G2-16, G6, G9-07) ======
+
+    private System.Windows.Threading.DispatcherTimer? _streamStatusTimer;
+    private bool _streamStatusWasConnected;
+
+    private void StartStreamStatusMonitor()
+    {
+        if (_streamStatusTimer != null) return;
+        _streamStatusTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _streamStatusTimer.Tick += async (_, _) =>
+        {
+            if (!_obs.IsConnected)
+            {
+                if (_streamStatusWasConnected)
+                {
+                    _streamStatusWasConnected = false;
+                    SetStatus("Mất kết nối OBS", false);
+                    StreamStatusText.Text = "Trạng thái stream: mất kết nối OBS";
+                    Log("Cảnh báo: mất kết nối OBS (OBS bị đóng hoặc WebSocket ngắt).");
+                }
+                return;
+            }
+            _streamStatusWasConnected = true;
+            try
+            {
+                bool live = await _obs.GetStreamStatusAsync();
+                StreamStatusText.Text = live ? "Trạng thái stream: ĐANG PHÁT (theo OBS)" : "Trạng thái stream: chưa phát";
+            }
+            catch (Exception ex)
+            {
+                StreamStatusText.Text = "Trạng thái stream: lỗi kiểm tra — " + ex.Message;
+            }
+        };
+        _streamStatusTimer.Start();
+    }
+
+    private void ChooseFallbackMedia_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Chọn video dự phòng", Filter = "Video|*.mp4;*.mov;*.mkv;*.avi" };
+        if (dialog.ShowDialog() == true) FallbackMediaBox.Text = dialog.FileName;
+    }
+
+    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        string url = SettingsObsUrlBox.Text.Trim();
+        string input = SettingsObsInputBox.Text.Trim();
+        string fallback = FallbackMediaBox.Text.Trim();
+        _database.SetSetting("ObsUrl", url);
+        _database.SetSetting("ObsInputName", input);
+        _database.SetSetting("FallbackMediaPath", fallback);
+        ObsUrlBox.Text = url;
+        ObsInputNameBox.Text = input;
+        if (_playlistService != null) _playlistService.FallbackMediaPath = string.IsNullOrEmpty(fallback) ? null : fallback;
+        Log("Đã lưu cấu hình.");
+        MessageBox.Show("Đã lưu cấu hình.");
+    }
+
+    private async void CheckStreamStatus_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!_obs.IsConnected) throw new InvalidOperationException("Chưa kết nối OBS.");
+            bool live = await _obs.GetStreamStatusAsync();
+            StreamStatusText.Text = live ? "Trạng thái stream: ĐANG PHÁT (theo OBS)" : "Trạng thái stream: chưa phát";
+            Log("Kiểm tra trạng thái stream: " + (live ? "đang phát" : "chưa phát"));
+        }
+        catch (Exception ex) { StreamStatusText.Text = "Trạng thái stream: lỗi — " + ex.Message; Log("Lỗi kiểm tra stream: " + ex.Message); }
+    }
+
+    private async void ListScenes_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!_obs.IsConnected) throw new InvalidOperationException("Chưa kết nối OBS.");
+            var scenes = await _obs.GetSceneListAsync();
+            string current = await _obs.GetCurrentProgramSceneAsync();
+            string text = "Scene trong OBS: " + (scenes.Count == 0 ? "(không có)" : string.Join(", ", scenes))
+                + Environment.NewLine + "Scene đang phát: " + (string.IsNullOrEmpty(current) ? "(không rõ)" : current);
+            if (!scenes.Contains("AutoLiveScene")) text += Environment.NewLine + "Cảnh báo: chưa có Scene tên 'AutoLiveScene' theo checklist G6-03.";
+            SceneListText.Text = text;
+            Log("Đã lấy danh sách Scene OBS (" + scenes.Count + " scene).");
+        }
+        catch (Exception ex) { SceneListText.Text = "Lỗi: " + ex.Message; Log("Lỗi lấy Scene: " + ex.Message); }
     }
 
     // ====== SCRIPT DOCUMENTS + SEGMENTS (G5) ======

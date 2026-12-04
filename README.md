@@ -8,8 +8,10 @@
 - Lưu danh sách file video/âm thanh/ảnh, hiển thị thời lượng + dung lượng, cảnh báo file bị di chuyển/mất, xem trước media ngay trong ứng dụng.
 - Chọn video avatar MP4, nạp vào OBS Media Source.
 - Kết nối OBS WebSocket v5 và gửi lệnh StartStream/StopStream; mỗi lần live được ghi thành một LiveSession trong database.
-- Sao lưu / khôi phục database từ tab Tổng quan.
+- Sao lưu / khôi phục database từ tab Tổng quan hoặc tab Cấu hình.
+- Tab Cấu hình: địa chỉ OBS, tên Media Source, video dự phòng khi media lỗi (playlist tự phát video này thay vì để màn hình đen), kiểm tra trạng thái stream và danh sách Scene của OBS; trạng thái stream tự kiểm tra mỗi 5 giây, mất kết nối OBS được báo ngay.
 - Ghi log tại `%LOCALAPPDATA%\AutoLiveStudio\Logs` và trong bảng SystemLogs; cấu hình OBS (trừ mật khẩu) được lưu trong bảng AppSettings.
+- Đóng gói: chạy `scripts\build-release.ps1` trên Windows để build Release + publish; kế hoạch kiểm thử đầy đủ ở `docs\TEST_PLAN.md`.
 
 ## Chưa có trong V1
 - Chưa tự sinh avatar AI, chưa tự tạo giọng nói TTS.

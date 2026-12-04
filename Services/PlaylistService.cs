@@ -38,6 +38,15 @@ public sealed class PlaylistService : IDisposable
     public int CurrentItemIndex => _currentItemIndex;
 
     /// <summary>
+    /// Optional fallback video (G9-07). When a playlist item cannot be
+    /// loaded (missing file or OBS error), this file is played instead so
+    /// the stream never goes black.
+    /// </summary>
+    public string? FallbackMediaPath { get; set; }
+
+    private int _consecutivePlaybackErrors;
+
+    /// <summary>
     /// Start playing a playlist from its saved position.
     /// </summary>
     public async Task StartPlaylistAsync(long playlistId, string obsMediaSourceName)
@@ -178,43 +187,54 @@ public sealed class PlaylistService : IDisposable
         var item = _currentPlaylist.Items[itemIndex];
         item.Media ??= _database.GetMediaItems().FirstOrDefault(m => m.Id == item.MediaFileId);
 
+        string? mediaPath = item.Media?.FilePath;
+        string? failure = null;
         if (item.Media == null)
+            failure = $"Media với ID {item.MediaFileId} không tìm thấy.";
+        else if (!File.Exists(mediaPath))
+            failure = $"File media không còn tồn tại: {mediaPath}";
+
+        if (failure == null)
         {
-            PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
+            try
             {
-                PlaylistId = _currentPlaylist.Id,
-                ItemIndex = itemIndex,
-                ErrorMessage = $"Media với ID {item.MediaFileId} không tìm thấy."
-            });
-            throw new InvalidOperationException($"Media không tìm thấy: {item.MediaFileId}");
+                await _obs.SetMediaFileAsync(_obsInputName, mediaPath!);
+                _endHandled = false;
+                return;
+            }
+            catch (Exception ex)
+            {
+                failure = $"Lỗi nạp media: {ex.Message}";
+            }
         }
 
-        if (!File.Exists(item.Media.FilePath))
+        // G9-07: play the fallback video instead of leaving the stream black.
+        if (!string.IsNullOrWhiteSpace(FallbackMediaPath)
+            && File.Exists(FallbackMediaPath)
+            && !string.Equals(FallbackMediaPath, mediaPath, StringComparison.OrdinalIgnoreCase))
         {
-            PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
+            try
             {
-                PlaylistId = _currentPlaylist.Id,
-                ItemIndex = itemIndex,
-                ErrorMessage = $"File media không còn tồn tại: {item.Media.FilePath}"
-            });
-            throw new FileNotFoundException($"File media không còn tồn tại: {item.Media.FilePath}");
+                await _obs.SetMediaFileAsync(_obsInputName, FallbackMediaPath);
+                _endHandled = false;
+                PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
+                {
+                    PlaylistId = _currentPlaylist.Id,
+                    ItemIndex = itemIndex,
+                    ErrorMessage = $"{failure} Đã phát video dự phòng thay thế."
+                });
+                return;
+            }
+            catch (Exception) { /* Fall through and report the original failure. */ }
         }
 
-        try
+        PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
         {
-            await _obs.SetMediaFileAsync(_obsInputName, item.Media.FilePath);
-            _endHandled = false;
-        }
-        catch (Exception ex)
-        {
-            PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
-            {
-                PlaylistId = _currentPlaylist.Id,
-                ItemIndex = itemIndex,
-                ErrorMessage = $"Lỗi nạp media: {ex.Message}"
-            });
-            throw;
-        }
+            PlaylistId = _currentPlaylist.Id,
+            ItemIndex = itemIndex,
+            ErrorMessage = failure!
+        });
+        throw new InvalidOperationException(failure);
     }
 
     private void RaiseItemChanged(string prefix)
@@ -267,6 +287,7 @@ public sealed class PlaylistService : IDisposable
                 return;
 
             var status = await _obs.GetMediaInputStatusAsync(_obsInputName);
+            _consecutivePlaybackErrors = 0;
             if (status.State == "OBS_MEDIA_STATE_ENDED")
             {
                 _endHandled = true;
@@ -275,12 +296,21 @@ public sealed class PlaylistService : IDisposable
         }
         catch (Exception ex)
         {
+            _consecutivePlaybackErrors++;
             PlaylistError?.Invoke(this, new PlaylistErrorEventArgs
             {
                 PlaylistId = _currentPlaylist?.Id ?? 0,
                 ItemIndex = _currentItemIndex,
                 ErrorMessage = $"Lỗi kiểm tra playback: {ex.Message}"
             });
+            // G9 resilience: after 3 failed checks in a row (e.g. OBS hiccup
+            // or a broken current item), skip ahead once instead of stalling.
+            if (_consecutivePlaybackErrors >= 3 && _isPlaying && !_isPaused && _currentPlaylist != null)
+            {
+                _consecutivePlaybackErrors = 0;
+                try { await NextItemAsync(_obsInputName); }
+                catch (Exception) { /* Next failure will surface on the next check. */ }
+            }
         }
         finally
         {

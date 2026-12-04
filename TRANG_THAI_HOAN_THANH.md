@@ -114,6 +114,42 @@ bằng Visual Studio** — cần xác nhận build trên Windows như mục E.
 - G9-07: video dự phòng khi media lỗi; test playlist chạy dài / mất kết nối OBS.
 - G10 AI/TTS và G11 TikTok: giữ nguyên trạng thái chờ quyết định/quyền chính thức.
 
+## G. LÔ CÒN LẠI G2-16/G6/G8/G9-07 BỔ SUNG NGÀY 04/12/2026 (Muse, theo yêu cầu của Richard)
+
+Kiểm tra tĩnh như các lô trước: XAML hợp lệ, 49/49 handler khớp code-behind, cân bằng
+ngoặc mọi file C#, UTF-8. Vẫn **chưa build thật** — cần Visual Studio trên Windows.
+
+- **G9-07 Video dự phòng:** `PlaylistService.FallbackMediaPath` — khi một video trong
+  playlist không nạp được (mất file/lỗi OBS), ứng dụng phát video dự phòng thay vì để
+  màn hình đen, đồng thời báo qua sự kiện lỗi. Thêm: sau 3 lần kiểm tra playback lỗi
+  liên tiếp, playlist tự bỏ qua sang video kế tiếp thay vì đứng im.
+- **G6 (phần code):** thêm `GetSceneListAsync` + `GetCurrentProgramSceneAsync`
+  (G6-15/G6-16); tab Cấu hình có nút kiểm tra trạng thái stream và nút danh sách Scene
+  (cảnh báo nếu thiếu Scene `AutoLiveScene`); trạng thái stream được tự kiểm tra mỗi
+  5 giây, OBS bị đóng giữa chừng sẽ báo "Mất kết nối OBS" (G6-14, phía hiển thị).
+- **G2-16 Màn hình Cấu hình:** tab "Cấu hình" mới — địa chỉ OBS, tên Media Source,
+  video dự phòng, đường dẫn database, sao lưu/khôi phục; lưu vào AppSettings.
+- **G8 (phần chuẩn bị):** `scripts/build-release.ps1` (restore → build Release →
+  publish win-x64), `scripts/backup-database.ps1`, `docs/TEST_PLAN.md` (15 test bắt
+  buộc G7 + 10 test lỗi + 10 test riêng cho các lô mới + mẫu biên bản nghiệm thu),
+  `CHANGELOG.md`.
+
+### Những việc CHỈ làm được trên máy Windows / bởi người — không thể "làm nốt" từ xa
+1. Build thật bằng Visual Studio 2022 (máy Muse là Linux, không build/chạy được WPF)
+   và cài thử bản publish trên máy Windows sạch (G8-10).
+2. Chạy đủ test trong `docs/TEST_PLAN.md` với OBS thật và quay video demo (G7).
+3. PM/QA ký nghiệm thu các Gate và tag `v1.0.0` (G8-12) — theo quy ước 0.4 của Master
+   Checklist, chỉ người nghiệm thu mới chuyển Gate sang PASSED.
+4. G10 AI/TTS: chờ Jessica chọn nhà cung cấp + ngân sách + quyền thương mại.
+5. G11 TikTok: vẫn BLOCKED — chỉ mở khi có quyền/API TikTok chính thức.
+6. G12 vận hành: chỉ bắt đầu sau G11.
+
+### Giới hạn kỹ thuật đã biết (ghi để test trên Windows lưu ý)
+- OBS WebSocket client hiện dùng một vòng nhận phản hồi theo requestId; thao tác OBS
+  bấm tay đồng thời với kiểm tra trạng thái tự động 5 giây có thể tranh nhau phản hồi.
+  Nếu test G7 thấy lỗi "request thất bại" ngẫu nhiên khi bấm liên tục, ghi lại để
+  chuyển client sang hàng đợi request ở lô sau.
+
 ## E. VIỆC JESSICA CẦN LÀM TRÊN WINDOWS ĐỂ CHỐT V1
 
 1. Mở `AutoLiveStudioV1.sln` bằng Visual Studio 2022 → Build Solution. Nếu còn lỗi, chụp

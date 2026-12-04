@@ -81,6 +81,29 @@ public sealed class ObsWebSocketClient : IAsyncDisposable
         return data.TryGetProperty("outputActive", out var active) && active.GetBoolean();
     }
 
+    /// <summary>Scene names in the current OBS scene collection (G6-15).</summary>
+    public async Task<List<string>> GetSceneListAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new List<string>();
+        JsonElement data = await RequestAsync("GetSceneList", null, cancellationToken);
+        if (data.TryGetProperty("scenes", out var scenes) && scenes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement scene in scenes.EnumerateArray())
+            {
+                if (scene.TryGetProperty("sceneName", out var name) && name.GetString() is string value)
+                    result.Add(value);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Name of the scene currently on OBS program output, or "" (G6-16).</summary>
+    public async Task<string> GetCurrentProgramSceneAsync(CancellationToken cancellationToken = default)
+    {
+        JsonElement data = await RequestAsync("GetCurrentProgramScene", null, cancellationToken);
+        return data.TryGetProperty("currentProgramSceneName", out var name) ? name.GetString() ?? "" : "";
+    }
+
     public async Task<bool> InputExistsAsync(string inputName, CancellationToken cancellationToken = default)
     {
         JsonElement data = await RequestAsync("GetInputList", null, cancellationToken);
