@@ -1,4 +1,11 @@
-# Auto Live Studio V1
+# Auto Live Studio V2
+
+## V2 thêm gì so với V1?
+- **Tạo giọng đọc (TTS)** từ kịch bản bằng giọng nói có sẵn trong Windows — miễn phí, offline, không cần API key (cài voice tiếng Việt trong Windows Settings > Speech để đọc tiếng Việt). File WAV tự vào thư viện media.
+- **Ghép video avatar**: hình/video nền + file giọng đọc → MP4 hoàn chỉnh bằng ffmpeg, dùng ngay trong playlist/OBS.
+- **Bình luận & đơn hàng**: dán bình luận khán giả vào để nhận gợi ý trả lời từ dữ liệu sản phẩm của shop (ứng dụng không tự đọc TikTok), lưu lịch sử trả lời; quản lý đơn hàng theo trạng thái.
+- **Chất lượng stream**: xem thời lượng phát, % khung hình bị bỏ, % nghẽn ngay trong tab Cấu hình.
+- **Tự kết nối lại OBS** khi mất kết nối (tùy chọn ở tab Cấu hình).
 
 Ứng dụng Windows WPF (.NET 8) để quản lý sản phẩm, kịch bản, thư viện media và điều khiển OBS Studio qua OBS WebSocket v5.
 

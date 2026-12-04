@@ -1,5 +1,28 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.0.0 (bản code, chờ kiểm thử vận hành trên Windows)
+- **TTS (G10, engine đầu tiên):** tab "AI / TTS (V2)" — tạo giọng đọc WAV từ kịch bản
+  (tóm tắt + mọi đoạn) bằng giọng nói có sẵn trong Windows (System.Speech): miễn phí,
+  offline, không API key. Chọn được giọng/tốc độ/âm lượng; file tạo xong tự vào thư
+  viện media + ghi AIJobs. Kiến trúc tách service để sau này thay engine cloud mà
+  không sửa UI. Giọng tiếng Việt cần cài voice tiếng Việt trong Windows.
+- **Ghép video avatar:** ghép hình/video nền + audio thành MP4 bằng ffmpeg (khi máy
+  có ffmpeg), sản phẩm vào thẳng thư viện media/playlist/OBS.
+- **Bình luận (không vi phạm G11):** tab "Bình luận & Đơn hàng" — người vận hành dán
+  bình luận vào, hệ thống gợi ý câu trả lời CHỈ từ dữ liệu sản phẩm/FAQ của shop,
+  lưu lịch sử + đánh dấu đã trả lời. Không tự đọc/scrape TikTok.
+- **Đơn hàng:** CRUD đơn (khách, sản phẩm, số lượng, tổng tiền tự tính theo giá hiệu
+  lực, trạng thái Mới/Xác nhận/Đang giao/Hoàn thành/Hủy).
+- **Chất lượng stream (V2):** trạng thái stream hiển thị thời lượng, % khung hình bị
+  bỏ, % nghẽn (số liệu thật từ OBS GetStreamStatus).
+- **Tự kết nối lại OBS (V2):** tùy chọn ở tab Cấu hình — mất kết nối thì tự thử lại
+  mỗi 5 giây (mật khẩu chỉ đọc từ ô nhập trên màn hình, không lưu xuống đĩa).
+- Dữ liệu mới: bảng Orders, ChatMessages, ChatResponses, AIJobs (đúng nhóm bảng
+  "giai đoạn sau" G3-10..G3-13 của Master Checklist).
+- Version assembly đặt 2.0.0; tiêu đề ứng dụng đổi sang V2.
+- Build Release xác nhận trên .NET SDK 8.0.428 (EnableWindowsTargeting):
+  **0 Warning, 0 Error**, 62/62 handler khớp.
+
 ## 04/12/2026 — Sửa lỗi build thật + xác nhận build sạch
 - Sửa `Services/PlaylistService.cs` thiếu `using System.IO;` (lỗi CS0103 do
   `File.Exists` trong logic video dự phòng) — lỗi này do build thật bắt được.

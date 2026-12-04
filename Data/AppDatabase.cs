@@ -92,6 +92,42 @@ CREATE TABLE IF NOT EXISTS SystemLogs(
  Level TEXT NOT NULL DEFAULT 'Info',
  Message TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS Orders(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ CustomerName TEXT NOT NULL DEFAULT '',
+ ProductId INTEGER,
+ ProductName TEXT NOT NULL DEFAULT '',
+ Quantity INTEGER NOT NULL DEFAULT 1,
+ TotalAmount REAL NOT NULL DEFAULT 0,
+ Status TEXT NOT NULL DEFAULT 'New',
+ Note TEXT NOT NULL DEFAULT '',
+ CreatedAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ChatMessages(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ Author TEXT NOT NULL DEFAULT '',
+ Content TEXT NOT NULL DEFAULT '',
+ SuggestedReply TEXT NOT NULL DEFAULT '',
+ IsReplied INTEGER NOT NULL DEFAULT 0,
+ CreatedAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ChatResponses(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ ChatMessageId INTEGER NOT NULL,
+ ResponseText TEXT NOT NULL DEFAULT '',
+ CreatedAt TEXT NOT NULL,
+ FOREIGN KEY(ChatMessageId) REFERENCES ChatMessages(Id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS AIJobs(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT,
+ JobType TEXT NOT NULL DEFAULT '',
+ Title TEXT NOT NULL DEFAULT '',
+ OutputPath TEXT NOT NULL DEFAULT '',
+ Status TEXT NOT NULL DEFAULT 'Pending',
+ Error TEXT NOT NULL DEFAULT '',
+ CreatedAt TEXT NOT NULL,
+ FinishedAt TEXT
+);
 ";
         command.ExecuteNonQuery();
 
@@ -684,6 +720,196 @@ CREATE TABLE IF NOT EXISTS SystemLogs(
                 ObsInputName = reader.GetString(3),
                 MediaPath = reader.GetString(4),
                 Note = reader.GetString(5)
+            });
+        }
+        return result;
+    }
+
+    // ================= V2: ORDERS =================
+
+    public List<Order> GetOrders()
+    {
+        var result = new List<Order>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt FROM Orders ORDER BY Id DESC";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new Order
+            {
+                Id = reader.GetInt64(0),
+                CustomerName = reader.GetString(1),
+                ProductId = reader.IsDBNull(2) ? null : reader.GetInt64(2),
+                ProductName = reader.GetString(3),
+                Quantity = reader.GetInt32(4),
+                TotalAmount = Convert.ToDecimal(reader.GetDouble(5)),
+                Status = reader.GetString(6),
+                Note = reader.GetString(7),
+                CreatedAt = DateTime.TryParse(reader.GetString(8), out var c) ? c : DateTime.MinValue
+            });
+        }
+        return result;
+    }
+
+    public long SaveOrder(Order order)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        if (order.Id == 0)
+        {
+            command.CommandText = "INSERT INTO Orders(CustomerName,ProductId,ProductName,Quantity,TotalAmount,Status,Note,CreatedAt) VALUES($customer,$productId,$productName,$qty,$total,$status,$note,$created)";
+            command.Parameters.AddWithValue("$created", Now());
+        }
+        else
+        {
+            command.CommandText = "UPDATE Orders SET CustomerName=$customer,ProductId=$productId,ProductName=$productName,Quantity=$qty,TotalAmount=$total,Status=$status,Note=$note WHERE Id=$id";
+            command.Parameters.AddWithValue("$id", order.Id);
+        }
+        command.Parameters.AddWithValue("$customer", order.CustomerName);
+        command.Parameters.AddWithValue("$productId", (object?)order.ProductId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$productName", order.ProductName);
+        command.Parameters.AddWithValue("$qty", order.Quantity);
+        command.Parameters.AddWithValue("$total", order.TotalAmount);
+        command.Parameters.AddWithValue("$status", string.IsNullOrEmpty(order.Status) ? OrderStatus.New : order.Status);
+        command.Parameters.AddWithValue("$note", order.Note);
+        command.ExecuteNonQuery();
+        if (order.Id == 0) order.Id = LastInsertRowId(connection);
+        return order.Id;
+    }
+
+    public void DeleteOrder(long id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Orders WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    // ================= V2: CHAT MESSAGES + RESPONSES =================
+
+    public long SaveChatMessage(ChatMessage message)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        if (message.Id == 0)
+        {
+            command.CommandText = "INSERT INTO ChatMessages(Author,Content,SuggestedReply,IsReplied,CreatedAt) VALUES($author,$content,$suggested,$replied,$created)";
+            command.Parameters.AddWithValue("$created", Now());
+        }
+        else
+        {
+            command.CommandText = "UPDATE ChatMessages SET Author=$author,Content=$content,SuggestedReply=$suggested,IsReplied=$replied WHERE Id=$id";
+            command.Parameters.AddWithValue("$id", message.Id);
+        }
+        command.Parameters.AddWithValue("$author", message.Author);
+        command.Parameters.AddWithValue("$content", message.Content);
+        command.Parameters.AddWithValue("$suggested", message.SuggestedReply);
+        command.Parameters.AddWithValue("$replied", message.IsReplied ? 1 : 0);
+        command.ExecuteNonQuery();
+        if (message.Id == 0) message.Id = LastInsertRowId(connection);
+
+        if (!string.IsNullOrWhiteSpace(message.SuggestedReply))
+        {
+            using var response = connection.CreateCommand();
+            response.CommandText = "INSERT INTO ChatResponses(ChatMessageId,ResponseText,CreatedAt) VALUES($chat,$text,$created)";
+            response.Parameters.AddWithValue("$chat", message.Id);
+            response.Parameters.AddWithValue("$text", message.SuggestedReply);
+            response.Parameters.AddWithValue("$created", Now());
+            response.ExecuteNonQuery();
+        }
+        return message.Id;
+    }
+
+    public List<ChatMessage> GetChatMessages(int limit = 100)
+    {
+        var result = new List<ChatMessage>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,Author,Content,SuggestedReply,IsReplied,CreatedAt FROM ChatMessages ORDER BY Id DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new ChatMessage
+            {
+                Id = reader.GetInt64(0),
+                Author = reader.GetString(1),
+                Content = reader.GetString(2),
+                SuggestedReply = reader.GetString(3),
+                IsReplied = reader.GetInt32(4) != 0,
+                CreatedAt = DateTime.TryParse(reader.GetString(5), out var c) ? c : DateTime.MinValue
+            });
+        }
+        return result;
+    }
+
+    // ================= V2: AI JOBS =================
+
+    public long CreateAiJob(string jobType, string title)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO AIJobs(JobType,Title,Status,CreatedAt) VALUES($type,$title,'Running',$created)";
+        command.Parameters.AddWithValue("$type", jobType);
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$created", Now());
+        command.ExecuteNonQuery();
+        return LastInsertRowId(connection);
+    }
+
+    public void CompleteAiJob(long jobId, string outputPath)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE AIJobs SET Status='Done',OutputPath=$path,FinishedAt=$finished WHERE Id=$id";
+        command.Parameters.AddWithValue("$path", outputPath);
+        command.Parameters.AddWithValue("$finished", Now());
+        command.Parameters.AddWithValue("$id", jobId);
+        command.ExecuteNonQuery();
+    }
+
+    public void FailAiJob(long jobId, string error)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE AIJobs SET Status='Failed',Error=$error,FinishedAt=$finished WHERE Id=$id";
+        command.Parameters.AddWithValue("$error", error);
+        command.Parameters.AddWithValue("$finished", Now());
+        command.Parameters.AddWithValue("$id", jobId);
+        command.ExecuteNonQuery();
+    }
+
+    public List<AiJob> GetAiJobs(int limit = 50)
+    {
+        var result = new List<AiJob>();
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id,JobType,Title,OutputPath,Status,Error,CreatedAt,FinishedAt FROM AIJobs ORDER BY Id DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new AiJob
+            {
+                Id = reader.GetInt64(0),
+                JobType = reader.GetString(1),
+                Title = reader.GetString(2),
+                OutputPath = reader.GetString(3),
+                Status = reader.GetString(4),
+                Error = reader.GetString(5),
+                CreatedAt = DateTime.TryParse(reader.GetString(6), out var c) ? c : DateTime.MinValue,
+                FinishedAt = reader.IsDBNull(7) ? null : (DateTime.TryParse(reader.GetString(7), out var f) ? f : null)
             });
         }
         return result;

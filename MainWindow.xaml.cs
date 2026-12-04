@@ -27,6 +27,14 @@ public partial class MainWindow : Window
     private long? _liveSessionId;
     private readonly ObservableCollection<ScriptDocument> _scripts = new();
     private readonly ObservableCollection<ScriptSegment> _segments = new();
+    private readonly ObservableCollection<Order> _orders = new();
+    private readonly ObservableCollection<ChatMessage> _chatMessages = new();
+    private readonly ObservableCollection<AiJob> _aiJobs = new();
+    private readonly TtsService _tts = new();
+    private readonly VideoComposeService _compose = new();
+    private readonly CommentAssistantService _commentAssistant = new();
+    private long _editingOrderId;
+    private long _selectedChatId;
     private ScriptDocument? _selectedScript;
     private long _editingSegmentId;
 
@@ -40,6 +48,15 @@ public partial class MainWindow : Window
         ScriptsListBox.ItemsSource = _scripts;
         SegmentsListBox.ItemsSource = _segments;
         ScriptProductBox.ItemsSource = _products;
+        OrdersGrid.ItemsSource = _orders;
+        ChatListBox.ItemsSource = _chatMessages;
+        AiJobsListBox.ItemsSource = _aiJobs;
+        TtsScriptBox.ItemsSource = _scripts;
+        ComposeVisualBox.ItemsSource = _mediaItems;
+        ComposeAudioBox.ItemsSource = _mediaItems;
+        OrderProductBox.ItemsSource = _products;
+        foreach (string voice in _tts.GetInstalledVoiceNames()) TtsVoiceBox.Items.Add(voice);
+        if (TtsVoiceBox.Items.Count > 0) TtsVoiceBox.SelectedIndex = 0;
 
         // Restore non-secret OBS settings saved in AppSettings (G3-08).
         // The WebSocket password is never persisted.
@@ -53,6 +70,9 @@ public partial class MainWindow : Window
         SettingsObsInputBox.Text = ObsInputNameBox.Text;
         string? savedFallback = _database.GetSetting("FallbackMediaPath");
         if (!string.IsNullOrWhiteSpace(savedFallback)) FallbackMediaBox.Text = savedFallback;
+        string? savedFfmpeg = _database.GetSetting("FfmpegPath");
+        if (!string.IsNullOrWhiteSpace(savedFfmpeg)) FfmpegPathBox.Text = savedFfmpeg;
+        AutoReconnectBox.IsChecked = _database.GetSetting("AutoReconnect") == "1";
         DbPathText.Text = _database.DbPath;
 
         // Initialize PlaylistService
@@ -66,7 +86,10 @@ public partial class MainWindow : Window
         RefreshMedia();
         RefreshPlaylists();
         RefreshScripts();
-        Log("Auto Live Studio V1 đã khởi động.");
+        RefreshOrders();
+        RefreshChatMessages();
+        RefreshAiJobs();
+        Log("Auto Live Studio V2 đã khởi động.");
     }
 
     private void RefreshProducts()
@@ -396,6 +419,223 @@ public partial class MainWindow : Window
         catch (Exception ex) { Log("Khôi phục lỗi: " + ex.Message); MessageBox.Show(ex.Message, "Lỗi khôi phục", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
+    // ====== V2: AI / TTS / COMPOSE ======
+
+    private void RefreshAiJobs()
+    {
+        _aiJobs.Clear();
+        foreach (var job in _database.GetAiJobs()) _aiJobs.Add(job);
+    }
+
+    private void RefreshAiJobs_Click(object sender, RoutedEventArgs e) => RefreshAiJobs();
+
+    private string AppDataFolder(string subfolder)
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AutoLiveStudio", subfolder);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private async void GenerateTts_Click(object sender, RoutedEventArgs e)
+    {
+        if (TtsScriptBox.SelectedItem is not ScriptDocument script) { MessageBox.Show("Chọn kịch bản để tạo giọng đọc."); return; }
+        if (!int.TryParse(TtsRateBox.Text, out int rate)) { MessageBox.Show("Tốc độ phải là số từ -10 đến 10."); return; }
+        if (!int.TryParse(TtsVolumeBox.Text, out int volume)) { MessageBox.Show("Âm lượng phải là số từ 0 đến 100."); return; }
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(script.Body)) parts.Add(script.Body);
+        foreach (var segment in _database.GetScriptSegments(script.Id)) parts.Add(segment.Body);
+        string text = string.Join(Environment.NewLine, parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+        if (string.IsNullOrWhiteSpace(text)) { MessageBox.Show("Kịch bản chưa có nội dung (tóm tắt hoặc đoạn)."); return; }
+
+        string voice = TtsVoiceBox.SelectedItem as string ?? "";
+        string output = Path.Combine(AppDataFolder("Audio"), $"TTS_{script.Id}_{DateTime.Now:yyyyMMddHHmmss}.wav");
+        long jobId = _database.CreateAiJob("TTS", script.Title);
+        RefreshAiJobs();
+        Log("Đang tạo giọng đọc cho kịch bản: " + script.Title);
+        try
+        {
+            await Task.Run(() => _tts.SynthesizeToWaveFile(text, output, voice, rate, volume));
+            _database.CompleteAiJob(jobId, output);
+            _database.AddMedia(new MediaItem { Title = "Giọng đọc — " + script.Title, FilePath = output, MediaType = "audio" });
+            RefreshMedia();
+            Log("Đã tạo giọng đọc: " + output);
+            MessageBox.Show("Đã tạo file giọng đọc và thêm vào Thư viện media.");
+        }
+        catch (Exception ex)
+        {
+            _database.FailAiJob(jobId, ex.Message);
+            Log("Tạo giọng đọc lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi TTS", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshAiJobs();
+    }
+
+    private async void ComposeVideo_Click(object sender, RoutedEventArgs e)
+    {
+        if (ComposeVisualBox.SelectedItem is not MediaItem visual) { MessageBox.Show("Chọn hình/video nền trong thư viện."); return; }
+        if (ComposeAudioBox.SelectedItem is not MediaItem audio) { MessageBox.Show("Chọn file âm thanh trong thư viện."); return; }
+        string? ffmpeg = _compose.ResolveFfmpegPath(FfmpegPathBox.Text.Trim());
+        if (ffmpeg == null) { MessageBox.Show("Không tìm thấy ffmpeg. Cài ffmpeg vào PATH hoặc đặt đường dẫn ffmpeg.exe ở tab Cấu hình.", "Thiếu ffmpeg", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        string name = string.IsNullOrWhiteSpace(ComposeNameBox.Text) ? "AvatarVideo" : ComposeNameBox.Text.Trim();
+        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        string output = Path.Combine(AppDataFolder("Videos"), name + "_" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".mp4");
+        long jobId = _database.CreateAiJob("Compose", name);
+        RefreshAiJobs();
+        Log("Đang ghép video avatar: " + name);
+        try
+        {
+            await Task.Run(() => _compose.Compose(ffmpeg, visual.FilePath, audio.FilePath, output));
+            _database.CompleteAiJob(jobId, output);
+            _database.AddMedia(new MediaItem { Title = name, FilePath = output, MediaType = "video" });
+            RefreshMedia();
+            Log("Đã ghép video avatar: " + output);
+            MessageBox.Show("Đã ghép video và thêm vào Thư viện media.");
+        }
+        catch (Exception ex)
+        {
+            _database.FailAiJob(jobId, ex.Message);
+            Log("Ghép video lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi ghép video", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshAiJobs();
+    }
+
+    // ====== V2: CHAT + ORDERS ======
+
+    private void RefreshChatMessages()
+    {
+        _chatMessages.Clear();
+        foreach (var message in _database.GetChatMessages()) _chatMessages.Add(message);
+    }
+
+    private void SuggestReply_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(ChatContentBox.Text)) { MessageBox.Show("Nhập nội dung bình luận."); return; }
+        ChatSuggestionBox.Text = _commentAssistant.SuggestReply(ChatContentBox.Text.Trim(), _database.GetProducts());
+    }
+
+    private void SaveChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(ChatContentBox.Text)) { MessageBox.Show("Nhập nội dung bình luận."); return; }
+        var message = new ChatMessage
+        {
+            Id = _selectedChatId,
+            Author = ChatAuthorBox.Text.Trim(),
+            Content = ChatContentBox.Text.Trim(),
+            SuggestedReply = ChatSuggestionBox.Text.Trim()
+        };
+        _database.SaveChatMessage(message);
+        _selectedChatId = 0;
+        ChatAuthorBox.Clear(); ChatContentBox.Clear(); ChatSuggestionBox.Clear();
+        RefreshChatMessages();
+        Log("Đã lưu bình luận khán giả.");
+    }
+
+    private void MarkReplied_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChatListBox.SelectedItem is not ChatMessage message) { MessageBox.Show("Chọn bình luận đã lưu."); return; }
+        message.IsReplied = true;
+        _database.SaveChatMessage(message);
+        RefreshChatMessages();
+        Log("Đã đánh dấu bình luận đã trả lời.");
+    }
+
+    private void ChatListBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ChatListBox.SelectedItem is not ChatMessage message) return;
+        _selectedChatId = message.Id;
+        ChatAuthorBox.Text = message.Author;
+        ChatContentBox.Text = message.Content;
+        ChatSuggestionBox.Text = message.SuggestedReply;
+    }
+
+    private void RefreshOrders()
+    {
+        _orders.Clear();
+        foreach (var order in _database.GetOrders()) _orders.Add(order);
+    }
+
+    private void UpdateOrderTotal()
+    {
+        if (OrderProductBox.SelectedItem is Product product && int.TryParse(OrderQuantityBox.Text, out int qty) && qty > 0)
+            OrderTotalBox.Text = (product.EffectivePrice * qty).ToString("0");
+    }
+
+    private void OrderProductBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateOrderTotal();
+    private void OrderQuantityBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateOrderTotal();
+
+    private void SaveOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(OrderCustomerBox.Text)) { MessageBox.Show("Nhập tên khách."); return; }
+        if (!int.TryParse(OrderQuantityBox.Text, out int qty) || qty <= 0) { MessageBox.Show("Số lượng không hợp lệ."); return; }
+        if (!decimal.TryParse(OrderTotalBox.Text, out decimal total) || total < 0) { MessageBox.Show("Tổng tiền không hợp lệ."); return; }
+        var product = OrderProductBox.SelectedItem as Product;
+        var order = new Order
+        {
+            Id = _editingOrderId,
+            CustomerName = OrderCustomerBox.Text.Trim(),
+            ProductId = product?.Id,
+            ProductName = product?.Name ?? "",
+            Quantity = qty,
+            TotalAmount = total,
+            Status = OrderStatusBox.SelectedIndex switch
+            {
+                1 => OrderStatus.Confirmed,
+                2 => OrderStatus.Shipped,
+                3 => OrderStatus.Done,
+                4 => OrderStatus.Cancelled,
+                _ => OrderStatus.New
+            },
+            Note = OrderNoteBox.Text.Trim()
+        };
+        _database.SaveOrder(order);
+        NewOrder_Click(sender, e);
+        RefreshOrders();
+        Log("Đã lưu đơn hàng của khách: " + order.CustomerName);
+    }
+
+    private void NewOrder_Click(object sender, RoutedEventArgs e)
+    {
+        _editingOrderId = 0;
+        OrderCustomerBox.Clear();
+        OrderProductBox.SelectedItem = null;
+        OrderQuantityBox.Text = "1";
+        OrderTotalBox.Text = "0";
+        OrderStatusBox.SelectedIndex = 0;
+        OrderNoteBox.Clear();
+        OrdersGrid.SelectedItem = null;
+    }
+
+    private void DeleteOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (OrdersGrid.SelectedItem is not Order order) { MessageBox.Show("Chọn đơn cần xóa."); return; }
+        if (MessageBox.Show($"Xóa đơn của khách '{order.CustomerName}'?", "Xác nhận", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _database.DeleteOrder(order.Id);
+        NewOrder_Click(sender, e);
+        RefreshOrders();
+        Log("Đã xóa đơn hàng #" + order.Id);
+    }
+
+    private void OrdersGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (OrdersGrid.SelectedItem is not Order order) return;
+        _editingOrderId = order.Id;
+        OrderCustomerBox.Text = order.CustomerName;
+        OrderProductBox.SelectedItem = _products.FirstOrDefault(p => p.Id == order.ProductId);
+        OrderQuantityBox.Text = order.Quantity.ToString();
+        OrderTotalBox.Text = order.TotalAmount.ToString("0");
+        OrderStatusBox.SelectedIndex = order.Status switch
+        {
+            OrderStatus.Confirmed => 1,
+            OrderStatus.Shipped => 2,
+            OrderStatus.Done => 3,
+            OrderStatus.Cancelled => 4,
+            _ => 0
+        };
+        OrderNoteBox.Text = order.Note;
+    }
+
     // ====== SETTINGS TAB (G2-16, G6, G9-07) ======
 
     private System.Windows.Threading.DispatcherTimer? _streamStatusTimer;
@@ -416,13 +656,30 @@ public partial class MainWindow : Window
                     StreamStatusText.Text = "Trạng thái stream: mất kết nối OBS";
                     Log("Cảnh báo: mất kết nối OBS (OBS bị đóng hoặc WebSocket ngắt).");
                 }
+                // V2 connection recovery: retry with the settings-tab values.
+                // The password is only read from the on-screen PasswordBox
+                // (never persisted) — if it is empty the retry still runs for
+                // password-less OBS setups.
+                if (AutoReconnectBox.IsChecked == true && !string.IsNullOrWhiteSpace(SettingsObsUrlBox.Text))
+                {
+                    try
+                    {
+                        await _obs.ConnectAsync(SettingsObsUrlBox.Text.Trim(), ObsPasswordBox.Password);
+                        _streamStatusWasConnected = true;
+                        SetStatus("Đã kết nối OBS (tự kết nối lại)", true);
+                        Log("Đã tự kết nối lại OBS thành công.");
+                    }
+                    catch (Exception) { /* Next 5-second tick retries again. */ }
+                }
                 return;
             }
             _streamStatusWasConnected = true;
             try
             {
-                bool live = await _obs.GetStreamStatusAsync();
-                StreamStatusText.Text = live ? "Trạng thái stream: ĐANG PHÁT (theo OBS)" : "Trạng thái stream: chưa phát";
+                var stats = await _obs.GetStreamStatsAsync();
+                StreamStatusText.Text = stats.Active
+                    ? $"Trạng thái stream: ĐANG PHÁT (theo OBS) — {TimeSpan.FromMilliseconds(stats.DurationMs):hh\\:mm\\:ss}, khung hình bị bỏ {stats.SkippedFrames}/{stats.TotalFrames} ({stats.SkippedPercent:0.0}%), nghẽn {stats.Congestion * 100:0}%"
+                    : "Trạng thái stream: chưa phát";
             }
             catch (Exception ex)
             {
@@ -446,6 +703,8 @@ public partial class MainWindow : Window
         _database.SetSetting("ObsUrl", url);
         _database.SetSetting("ObsInputName", input);
         _database.SetSetting("FallbackMediaPath", fallback);
+        _database.SetSetting("FfmpegPath", FfmpegPathBox.Text.Trim());
+        _database.SetSetting("AutoReconnect", AutoReconnectBox.IsChecked == true ? "1" : "0");
         ObsUrlBox.Text = url;
         ObsInputNameBox.Text = input;
         if (_playlistService != null) _playlistService.FallbackMediaPath = string.IsNullOrEmpty(fallback) ? null : fallback;

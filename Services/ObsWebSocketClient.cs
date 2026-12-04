@@ -1,3 +1,4 @@
+using AutoLiveStudioV1.Models;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -79,6 +80,22 @@ public sealed class ObsWebSocketClient : IAsyncDisposable
     {
         JsonElement data = await RequestAsync("GetStreamStatus", null, cancellationToken);
         return data.TryGetProperty("outputActive", out var active) && active.GetBoolean();
+    }
+
+    /// <summary>Detailed stream statistics for V2 quality monitoring.</summary>
+    public async Task<StreamStats> GetStreamStatsAsync(CancellationToken cancellationToken = default)
+    {
+        JsonElement data = await RequestAsync("GetStreamStatus", null, cancellationToken);
+        var stats = new StreamStats
+        {
+            Active = data.TryGetProperty("outputActive", out var active) && active.GetBoolean()
+        };
+        if (data.TryGetProperty("outputDuration", out var d) && d.ValueKind == JsonValueKind.Number) stats.DurationMs = d.GetInt64();
+        if (data.TryGetProperty("outputTotalFrames", out var tf) && tf.ValueKind == JsonValueKind.Number) stats.TotalFrames = tf.GetInt64();
+        if (data.TryGetProperty("outputSkippedFrames", out var sf) && sf.ValueKind == JsonValueKind.Number) stats.SkippedFrames = sf.GetInt64();
+        if (data.TryGetProperty("outputCongestion", out var cg) && cg.ValueKind == JsonValueKind.Number) stats.Congestion = cg.GetDouble();
+        if (data.TryGetProperty("outputBytes", out var b) && b.ValueKind == JsonValueKind.Number) stats.Bytes = b.GetInt64();
+        return stats;
     }
 
     /// <summary>Scene names in the current OBS scene collection (G6-15).</summary>

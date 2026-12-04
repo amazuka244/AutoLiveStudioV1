@@ -158,6 +158,28 @@ phần còn cần Windows chỉ là chạy thử giao diện/OBS và cài máy s
   Nếu test G7 thấy lỗi "request thất bại" ngẫu nhiên khi bấm liên tục, ghi lại để
   chuyển client sang hàng đợi request ở lô sau.
 
+## H. V2 — BẢN CODE HOÀN THÀNH NGÀY 04/12/2026 (Muse, theo yêu cầu của Richard)
+
+Phạm vi V2 lấy từ chính roadmap trong repo (PROJECT_COMPLETION "Planned for V2" +
+nhóm bảng giai đoạn sau của Master Checklist). Build Release đã xác nhận sạch
+0 lỗi/0 warning trên bản sao (xem CHANGELOG). **Chưa kiểm thử vận hành trên Windows.**
+
+Đã có trong V2:
+- TTS bằng System.Speech của Windows (engine đầu tiên của G10 — miễn phí/offline;
+  việc "chọn nhà cung cấp TTS trả phí" không còn là điều kiện chặn để có giọng đọc,
+  chỉ còn là lựa chọn nâng cấp giọng sau này).
+- Ghép video avatar bằng ffmpeg (ảnh/video nền + audio → MP4 vào thư viện).
+- Gợi ý trả lời bình luận từ dữ liệu sản phẩm/FAQ; bình luận do người vận hành dán
+  vào — **G11 vẫn BLOCKED đúng quy định**: không scrape, không tự đọc TikTok.
+- Quản lý đơn hàng cơ bản (CRUD + trạng thái).
+- Theo dõi chất lượng stream (khung hình bị bỏ, nghẽn, thời lượng — từ OBS thật).
+- Tự kết nối lại OBS khi mất kết nối (tùy chọn, mật khẩu không lưu đĩa).
+- Bảng Orders/ChatMessages/ChatResponses/AIJobs + tab AI/TTS và Bình luận & Đơn hàng.
+
+Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLAN.md` (phần A/B) +
+test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
+lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
+
 ## E. VIỆC JESSICA CẦN LÀM TRÊN WINDOWS ĐỂ CHỐT V1
 
 1. Mở `AutoLiveStudioV1.sln` bằng Visual Studio 2022 → Build Solution. Nếu còn lỗi, chụp
