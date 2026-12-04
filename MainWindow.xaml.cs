@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         OrderProductBox.ItemsSource = _products;
         AvatarProductBox.ItemsSource = _products;
         TikTokProductBox.ItemsSource = _products;
+        ShopeeProductBox.ItemsSource = _products;
         LiveFeedListBox.ItemsSource = _liveFeed;
         LiveArchiveListBox.ItemsSource = _chatMessages;
         LivePinnedProductBox.ItemsSource = _products;
@@ -120,6 +121,18 @@ public partial class MainWindow : Window
         TikTokAccessTokenBox.Password = savedTikTok.AccessToken;
         TikTokRefreshTokenBox.Password = savedTikTok.RefreshToken;
         TikTokShopCipherBox.Text = savedTikTok.ShopCipher;
+
+        // Shopee credentials: decrypted in memory only, never logged.
+        var savedShopee = ShopeeCredentialStore.Load(_database);
+        if (savedShopee.PartnerId > 0) ShopeePartnerIdBox.Text = savedShopee.PartnerId.ToString();
+        ShopeePartnerKeyBox.Password = savedShopee.PartnerKey;
+        if (savedShopee.ShopId > 0) ShopeeShopIdBox.Text = savedShopee.ShopId.ToString();
+        ShopeeAccessTokenBox.Password = savedShopee.AccessToken;
+        ShopeeRefreshTokenBox.Password = savedShopee.RefreshToken;
+        string? savedShopeeCategory = _database.GetSetting("Shopee.CategoryId");
+        if (!string.IsNullOrWhiteSpace(savedShopeeCategory)) ShopeeCategoryBox.Text = savedShopeeCategory;
+        string? savedShopeeLogistic = _database.GetSetting("Shopee.LogisticId");
+        if (!string.IsNullOrWhiteSpace(savedShopeeLogistic)) ShopeeLogisticBox.Text = savedShopeeLogistic;
 
         // Initialize PlaylistService
         _playlistService = new PlaylistService(_database, _obs);
@@ -1014,6 +1027,176 @@ public partial class MainWindow : Window
                 await Task.Delay(Math.Max(2500, next.Length * 75));
             }
         });
+    }
+
+    // ====== V2: SHOPEE OPEN PLATFORM ======
+
+    private ShopeeConfig ReadShopeeConfigFromUi() => new()
+    {
+        PartnerId = long.TryParse(ShopeePartnerIdBox.Text.Trim(), out var p) ? p : 0,
+        PartnerKey = ShopeePartnerKeyBox.Password,
+        ShopId = long.TryParse(ShopeeShopIdBox.Text.Trim(), out var s) ? s : 0,
+        AccessToken = ShopeeAccessTokenBox.Password,
+        RefreshToken = ShopeeRefreshTokenBox.Password
+    };
+
+    private void SaveShopeeCredentials_Click(object sender, RoutedEventArgs e)
+    {
+        ShopeeCredentialStore.Save(_database, ReadShopeeConfigFromUi());
+        _database.SetSetting("Shopee.CategoryId", ShopeeCategoryBox.Text.Trim());
+        _database.SetSetting("Shopee.LogisticId", ShopeeLogisticBox.Text.Trim());
+        ShopeeStatusText.Text = "Trạng thái: đã lưu thông tin (mã hóa DPAPI).";
+        Log("Đã lưu thông tin Shopee (đã mã hóa).");
+    }
+
+    private void ClearShopeeCredentials_Click(object sender, RoutedEventArgs e)
+    {
+        ShopeeCredentialStore.Clear(_database);
+        ShopeePartnerIdBox.Clear(); ShopeePartnerKeyBox.Clear(); ShopeeShopIdBox.Clear();
+        ShopeeAccessTokenBox.Clear(); ShopeeRefreshTokenBox.Clear(); ShopeeAuthCodeBox.Clear();
+        ShopeeStatusText.Text = "Trạng thái: đã xóa thông tin đã lưu.";
+        Log("Đã xóa thông tin Shopee đã lưu.");
+    }
+
+    private async void ExchangeShopeeCode_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadShopeeConfigFromUi();
+        if (config.PartnerId <= 0 || string.IsNullOrWhiteSpace(config.PartnerKey) || config.ShopId <= 0)
+        { MessageBox.Show("Cần Partner ID, Partner Key và Shop ID để đổi code."); return; }
+        if (string.IsNullOrWhiteSpace(ShopeeAuthCodeBox.Text)) { MessageBox.Show("Nhập mã ủy quyền (code) Shopee trả về sau khi shop ủy quyền."); return; }
+        ShopeeStatusText.Text = "Trạng thái: đang đổi code lấy token...";
+        try
+        {
+            var (access, refresh) = await new ShopeeClient(config).ExchangeCodeAsync(ShopeeAuthCodeBox.Text.Trim());
+            ShopeeAccessTokenBox.Password = access;
+            ShopeeRefreshTokenBox.Password = refresh;
+            ShopeeCredentialStore.Save(_database, ReadShopeeConfigFromUi());
+            ShopeeAuthCodeBox.Clear();
+            ShopeeStatusText.Text = "Trạng thái: đã lấy được token và lưu lại (mã hóa). Access Token hạn 4 giờ — hết hạn bấm 'Làm mới Access Token'.";
+            Log("Shopee: đã đổi code lấy token thành công.");
+        }
+        catch (Exception ex)
+        {
+            ShopeeStatusText.Text = "Trạng thái: đổi code lỗi — " + ex.Message;
+            Log("Shopee đổi code lỗi: " + ex.Message);
+        }
+    }
+
+    private async void TestShopeeConnection_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadShopeeConfigFromUi();
+        if (!config.IsComplete) { MessageBox.Show("Thông tin Shopee chưa đủ (Partner ID, Partner Key, Shop ID, Access Token). Đổi code lấy token trước."); return; }
+        ShopeeStatusText.Text = "Trạng thái: đang kiểm tra...";
+        try
+        {
+            string info = await new ShopeeClient(config).GetShopInfoAsync();
+            ShopeeStatusText.Text = "Trạng thái: KẾT NỐI OK — shop: " + info;
+            Log("Shopee: kết nối OK, shop " + info);
+        }
+        catch (Exception ex)
+        {
+            ShopeeStatusText.Text = "Trạng thái: lỗi — " + ex.Message;
+            Log("Shopee kiểm tra lỗi: " + ex.Message);
+        }
+    }
+
+    private async void RefreshShopeeToken_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadShopeeConfigFromUi();
+        if (string.IsNullOrWhiteSpace(config.RefreshToken)) { MessageBox.Show("Chưa có Refresh Token."); return; }
+        try
+        {
+            var (access, refresh) = await new ShopeeClient(config).RefreshAccessTokenAsync();
+            ShopeeAccessTokenBox.Password = access;
+            ShopeeRefreshTokenBox.Password = refresh;
+            ShopeeCredentialStore.Save(_database, ReadShopeeConfigFromUi());
+            ShopeeStatusText.Text = "Trạng thái: đã làm mới Access Token và lưu lại (mã hóa).";
+            Log("Shopee: đã làm mới Access Token.");
+        }
+        catch (Exception ex)
+        {
+            ShopeeStatusText.Text = "Trạng thái: làm mới token lỗi — " + ex.Message;
+            Log("Shopee làm mới token lỗi: " + ex.Message);
+        }
+    }
+
+    private static string MapShopeeOrderStatus(string status) => status switch
+    {
+        "UNPAID" => OrderStatus.New,
+        "READY_TO_SHIP" or "PROCESSED" or "RETRY_SHIP" => OrderStatus.Confirmed,
+        "SHIPPED" => OrderStatus.Shipped,
+        "COMPLETED" => OrderStatus.Done,
+        "IN_CANCEL" or "CANCELLED" => OrderStatus.Cancelled,
+        _ => OrderStatus.New
+    };
+
+    private async void ImportShopeeOrders_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadShopeeConfigFromUi();
+        if (!config.IsComplete) { MessageBox.Show("Thông tin Shopee chưa đủ. Lưu thông tin trước."); return; }
+        ShopeeStatusText.Text = "Trạng thái: đang lấy đơn...";
+        try
+        {
+            var orders = await new ShopeeClient(config).GetRecentOrdersAsync(20);
+            int added = 0, updated = 0;
+            foreach (var remote in orders)
+            {
+                string externalRef = "SP-" + remote.OrderSn;
+                var existing = _database.GetOrderByExternalRef(externalRef);
+                var order = new Order
+                {
+                    Id = existing?.Id ?? 0,
+                    CustomerName = remote.CustomerName,
+                    ProductName = remote.ProductName,
+                    Quantity = remote.Quantity,
+                    TotalAmount = remote.TotalAmount,
+                    Status = MapShopeeOrderStatus(remote.Status),
+                    Note = "Shopee — trạng thái gốc: " + remote.Status,
+                    ExternalRef = externalRef
+                };
+                _database.SaveOrder(order);
+                if (existing == null) added++; else updated++;
+            }
+            RefreshOrders();
+            ShopeeStatusText.Text = $"Trạng thái: đã lấy {orders.Count} đơn 7 ngày gần nhất ({added} đơn mới, {updated} cập nhật). Xem ở tab Bình luận & Đơn hàng.";
+            Log($"Shopee: lấy {orders.Count} đơn ({added} mới, {updated} cập nhật).");
+        }
+        catch (Exception ex)
+        {
+            ShopeeStatusText.Text = "Trạng thái: lấy đơn lỗi — " + ex.Message;
+            Log("Shopee lấy đơn lỗi: " + ex.Message);
+        }
+    }
+
+    private async void PostShopeeProduct_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ReadShopeeConfigFromUi();
+        if (!config.IsComplete) { MessageBox.Show("Thông tin Shopee chưa đủ. Lưu thông tin trước."); return; }
+        if (ShopeeProductBox.SelectedItem is not Product product) { MessageBox.Show("Chọn sản phẩm để đăng."); return; }
+        if (!long.TryParse(ShopeeCategoryBox.Text.Trim(), out long categoryId) || categoryId <= 0)
+        { MessageBox.Show("Cần Category ID (số) đúng danh mục lá của Shopee."); return; }
+        if (!long.TryParse(ShopeeLogisticBox.Text.Trim(), out long logisticId) || logisticId <= 0)
+        { MessageBox.Show("Cần Logistic ID (số) của kênh vận chuyển đã bật trong shop."); return; }
+        if (string.IsNullOrWhiteSpace(product.ImagePath) || !File.Exists(product.ImagePath))
+        { MessageBox.Show("Sản phẩm chưa có ảnh (ImagePath) — Shopee bắt buộc có ảnh."); return; }
+        if (!int.TryParse(ShopeeStockBox.Text, out int stock) || stock < 0) { MessageBox.Show("Tồn kho phải là số >= 0."); return; }
+        ShopeeStatusText.Text = "Trạng thái: đang đăng sản phẩm...";
+        try
+        {
+            var client = new ShopeeClient(config);
+            string imageId = await client.UploadImageAsync(product.ImagePath);
+            string description = string.IsNullOrWhiteSpace(product.Description) ? product.Name : product.Description;
+            long itemId = await client.AddItemAsync(product.Name, description, categoryId, imageId, product.EffectivePrice, stock, logisticId);
+            ShopeeStatusText.Text = $"Trạng thái: ĐÃ ĐĂNG sản phẩm '{product.Name}' — Shopee item_id: {itemId}";
+            Log($"Shopee: đã đăng sản phẩm {product.Name} (item_id {itemId}).");
+            MessageBox.Show("Đã đăng sản phẩm lên Shopee.\nItem ID: " + itemId);
+        }
+        catch (Exception ex)
+        {
+            ShopeeStatusText.Text = "Trạng thái: đăng sản phẩm lỗi — " + ex.Message;
+            Log("Shopee đăng sản phẩm lỗi: " + ex.Message);
+            MessageBox.Show(ex.Message, "Lỗi đăng sản phẩm Shopee", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     // ====== V2: CHAT + ORDERS ======

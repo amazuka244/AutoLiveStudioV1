@@ -180,6 +180,16 @@ Vẫn còn để V2 được nghiệm thu: chạy bộ test trong `docs/TEST_PLA
 test riêng V2 trên Windows (TTS có giọng tiếng Việt, ffmpeg ghép đúng, tự kết nối
 lại khi tắt/mở OBS), PM/QA ký, rồi mới tag `v2.0.0`. G12 vận hành vẫn chờ G11.
 
+## M. LÔ 04/12/2026 (TỐI, TIẾP) — V2.5.0: TÍCH HỢP SHOPEE OPEN PLATFORM
+
+Chủ dự án bảo làm luôn Shopee giống TikTok Shop. Đã làm (build sạch 0/0):
+- `ShopeeClient` (API v2, partner.shopeemobile.com): ký HMAC-SHA256 đúng đặc
+  tả (đã đối chiếu tài liệu công khai), đổi code→token, refresh token (4h),
+  get_shop_info test kết nối, lấy đơn 7 ngày (list+detail, ExternalRef
+  "SP-<order_sn>"), upload ảnh + add_item (cần Category ID + Logistic ID).
+- `ShopeeCredentialStore` mã hóa DPAPI; tab "Shopee" đầy đủ như tab TikTok Shop.
+- Chưa test bằng tài khoản Shopee thật; Partner Key hạn 180 ngày theo Shopee.
+
 ## L. LÔ 04/12/2026 (TỐI, TIẾP) — V2.4.0: VIDEO NGƯỜI MẪU LÀM NGUỒN NHÂN VẬT
 
 Chủ dự án chọn nâng cấp: dùng VIDEO người mẫu làm nguồn nhân vật khớp khẩu

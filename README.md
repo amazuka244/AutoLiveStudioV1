@@ -1,5 +1,8 @@
 # Auto Live Studio V2
 
+## V2.5 thêm gì? (04/12/2026)
+- **Shopee Open Platform**: tab Shopee — đổi mã ủy quyền lấy token, làm mới token (4 giờ), kiểm tra kết nối, lấy đơn 7 ngày gần nhất về app (chống trùng), đăng sản phẩm (tải ảnh + tạo item, cần Category ID + Logistic ID của shop). Ký HMAC-SHA256 trong app theo đặc tả Shopee v2; thông tin mã hóa DPAPI như TikTok Shop.
+
 ## V2.2 thêm gì? (04/12/2026)
 - **Đọc comment + trả lời trực tiếp trên livestream**: tab Live Comment — app nghe bình luận TikTok LIVE theo thời gian thực (script `tools/live_comment_reader.py`, thư viện TikTokLive, luồng chat công khai), tự lọc spam/từ cấm, tự soạn trả lời cho câu hỏi mua hàng từ dữ liệu sản phẩm và **đọc câu trả lời lên live bằng giọng TTS** (kiểu host AI). Cần Python + `pip install TikTokLive` trên máy; Euler Stream API key miễn phí nếu TikTok yêu cầu chữ ký kết nối. Lưu ý: đây không phải API chính thức của TikTok và app không tự đăng bình luận chữ dưới tên tài khoản.
 

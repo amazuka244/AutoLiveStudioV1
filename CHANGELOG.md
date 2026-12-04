@@ -1,5 +1,24 @@
 # CHANGELOG — Auto Live Studio
 
+## 04/12/2026 — V2.5.0 (bản code, chờ kiểm thử vận hành trên Windows)
+Theo yêu cầu của chủ dự án: tích hợp Shopee API giống TikTok Shop.
+- **Tab "Shopee":** client Shopee Open Platform API v2 (`ShopeeClient`) viết
+  theo đặc tả chính thức: host partner.shopeemobile.com; ký HMAC-SHA256
+  (partner_key) trên chuỗi partner_id + path + timestamp (+ access_token +
+  shop_id với API cấp shop), ký local trong app. Có đủ: **đổi mã ủy quyền
+  (code) lấy token** (`/api/v2/auth/token/get`), **làm mới access token**
+  (hạn 4 giờ, `/api/v2/auth/access_token/get`), **kiểm tra kết nối**
+  (get_shop_info), **lấy đơn 7 ngày gần nhất** (get_order_list +
+  get_order_detail; chống trùng bằng ExternalRef "SP-<order_sn>", ánh xạ
+  trạng thái Shopee → app), **đăng sản phẩm** (upload_image → add_item; cần
+  Category ID + Logistic ID của shop, giá hiệu lực, VND).
+- Thông tin Shopee được mã hóa DPAPI như TikTok Shop (`ShopeeCredentialStore`).
+  Partner Key hạn 180 ngày theo quy định Shopee — hết hạn phải reset ở Console.
+- Khác biệt cần biết: token Shopee chỉ sống 4 giờ (TikTok 7 ngày) nên app có
+  sẵn nút làm mới; đăng SP Shopee bắt buộc kênh vận chuyển (Logistic ID).
+- Build Release: **0 Warning, 0 Error**; handler XAML khớp đủ. Chưa kiểm thử
+  bằng tài khoản Shopee thật (cần Partner ID/Key + shop đã ủy quyền).
+
 ## 04/12/2026 — V2.4.0 (bản code, chờ kiểm thử vận hành trên Windows)
 Theo yêu cầu của chủ dự án: dùng VIDEO người mẫu làm nguồn nhân vật khớp khẩu hình.
 - `LipSyncService.Generate` nhận nguồn là **ảnh hoặc video**: nguồn video được

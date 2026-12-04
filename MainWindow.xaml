@@ -398,6 +398,40 @@
                     </ScrollViewer>
                 </Grid>
             </TabItem>
+            <TabItem Header="Shopee (V2)">
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Kết nối Shopee Open Platform" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <TextBlock Text="Partner ID"/><TextBox x:Name="ShopeePartnerIdBox"/>
+                        <TextBlock Text="Partner Key (dùng để ký — không gửi đi)"/><PasswordBox x:Name="ShopeePartnerKeyBox"/>
+                        <TextBlock Text="Shop ID"/><TextBox x:Name="ShopeeShopIdBox"/>
+                        <TextBlock Text="Access Token (hạn 4 giờ)"/><PasswordBox x:Name="ShopeeAccessTokenBox"/>
+                        <TextBlock Text="Refresh Token"/><PasswordBox x:Name="ShopeeRefreshTokenBox"/>
+                        <TextBlock Text="Mã ủy quyền (code) — lấy từ link ủy quyền của Shopee, chỉ dùng 1 lần"/><TextBox x:Name="ShopeeAuthCodeBox"/>
+                        <WrapPanel><Button Content="Đổi code lấy token" Click="ExchangeShopeeCode_Click" Background="#DBEAFE"/><Button Content="Lưu thông tin (mã hóa)" Click="SaveShopeeCredentials_Click" Background="#DBEAFE"/><Button Content="Kiểm tra kết nối" Click="TestShopeeConnection_Click"/><Button Content="Làm mới Access Token" Click="RefreshShopeeToken_Click"/><Button Content="Xóa thông tin đã lưu" Click="ClearShopeeCredentials_Click"/></WrapPanel>
+                        <TextBlock Text="Thông tin được mã hóa bằng Windows DPAPI ngay trong máy này. App tự ký HMAC-SHA256 từng request theo đặc tả Shopee v2 (partner_id + đường dẫn + thời gian + token + shop_id). Partner Key có hạn 180 ngày theo quy định Shopee." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock x:Name="ShopeeStatusText" Text="Trạng thái: chưa kiểm tra" Foreground="#64748B" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                    </StackPanel>
+                    </ScrollViewer>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Đơn hàng Shopee" FontSize="20" FontWeight="Bold" Margin="4,4,4,12"/>
+                        <Button Content="Lấy đơn 7 ngày gần nhất về app (tối đa 20 đơn)" Click="ImportShopeeOrders_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Đơn lấy về xuất hiện ở tab Bình luận &amp; Đơn hàng; đơn trùng (cùng mã đơn Shopee) sẽ cập nhật trạng thái thay vì tạo trùng." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock Text="Đăng sản phẩm lên Shopee" FontSize="20" FontWeight="Bold" Margin="4,22,4,12"/>
+                        <TextBlock Text="Sản phẩm trong app"/>
+                        <ComboBox x:Name="ShopeeProductBox" Margin="4" Height="32" DisplayMemberPath="Name"/>
+                        <TextBlock Text="Category ID (ID danh mục lá trên Shopee)"/><TextBox x:Name="ShopeeCategoryBox"/>
+                        <TextBlock Text="Logistic ID (ID kênh vận chuyển đã bật trong shop)"/><TextBox x:Name="ShopeeLogisticBox"/>
+                        <TextBlock Text="Tồn kho đăng lên"/><TextBox x:Name="ShopeeStockBox" Text="100"/>
+                        <Button Content="Đăng sản phẩm đã chọn" Click="PostShopeeProduct_Click" Background="#DBEAFE" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Đăng sản phẩm dùng ảnh sản phẩm (ImagePath) tải lên Shopee trước, giá lấy theo giá hiệu lực trong app. Danh mục và kênh vận chuyển phải đúng của shop — lấy trong Shopee Open Platform Console / Seller Centre." Foreground="#475569" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                    </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
             <TabItem Header="Cấu hình">
                 <Grid Margin="16">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
